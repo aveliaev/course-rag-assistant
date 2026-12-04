@@ -116,6 +116,12 @@ def agreement(run, repo, first, second):
 
 
 def compare(run, other):
+    variants = [json.loads((path / "run.json").read_text())["settings"]["variant"] for path in (run, other)]
+    if "rag-b1-rewrite" in variants:
+        from fkn_assistant.evaluation.compare_rewrite import compare_rewrite
+
+        return compare_rewrite(run, other)
+
     def first_pass(path):
         settings = json.loads((path / "run.json").read_text())["settings"]
         rows = [
@@ -178,7 +184,7 @@ def compare(run, other):
 def render(run, grade_path):
     settings = json.loads((run / "run.json").read_text())["settings"]
     s = json.loads((run / "summary.json").read_text())
-    if settings["variant"] in ("rag-b0", "rag-b1", "search-only", "rag-b0-reference"):
+    if settings["variant"] in ("rag-b0", "rag-b1", "search-only", "rag-b0-reference", "rag-b1-rewrite"):
         from fkn_assistant.evaluation.report_rag import render as render_rag
 
         return render_rag(run, grade_path)

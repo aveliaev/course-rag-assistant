@@ -30,7 +30,7 @@ MODEL_FIELDS = {
     "rag_answer": set(),
 }
 STATUSES = {"answer", "answer_partial", "clarify", "draft_ready", "refuse"}
-RAG_VARIANTS = ("rag-b0", "rag-b1", "search-only", "rag-b0-reference")
+RAG_VARIANTS = ("rag-b0", "rag-b1", "search-only", "rag-b0-reference", "rag-b1-rewrite")
 
 
 def messages_for(case, profile, prompt):
@@ -215,7 +215,7 @@ def summarize(path, rows, planned, active_sec, manual_count, *, pricing):
             name
             for r in rows
             for name in (
-                (r["trace"].get("plan") or {}).get("model"),
+                (r["trace"].get("plan") or r["trace"].get("rewrite") or {}).get("model"),
                 r["trace"].get("answer_model", r["model"]),
             )
             if name
@@ -233,7 +233,7 @@ def summarize(path, rows, planned, active_sec, manual_count, *, pricing):
         summary["budget_violations"] = sum(
             over_budget(r["trace"].get("answer_usage", r["usage"]), 2900, 250)
             or over_budget(r["trace"].get("plan", {}).get("usage", {}), 1400, 120)
-            or r["trace"]["calls"] > (2 if "plan" in r["trace"] else 1)
+            or r["trace"]["calls"] > (2 if "plan" in r["trace"] or "rewrite" in r["trace"] else 1)
             for r in rows
         )
         summary["deadline_exceeded"] = sum(r["latency_sec"] > 15 for r in rows)
@@ -350,6 +350,12 @@ def run(args):
             )
         elif args.variant == "rag-b0-reference":
             settings.update(rules=None, max_steps=4, history_enabled=False)
+        elif args.variant == "rag-b1-rewrite":
+            from fkn_assistant import rewrite
+
+            settings.update(rules=None, max_steps=5, history_enabled=False,
+                            rewrite_prompt=rewrite.PROMPT, rewrite_request_options=rewrite.OPTIONS,
+                            rewrite_timeout=rewrite.TIMEOUT, rewrite_max_chars=rewrite.MAX_CHARS)
         elif args.variant == "rag-b1":
             from fkn_assistant.planner import (
                 INPUT_LIMIT,
@@ -424,7 +430,8 @@ def execute(args, jobs, profiles, review, settings):
                 client,
                 threshold=threshold,
                 planning=args.variant == "rag-b1",
-                reference_only=args.variant == "rag-b0-reference",
+                reference_only=args.variant in ("rag-b0-reference", "rag-b1-rewrite"),
+                rewrite_query=args.variant == "rag-b1-rewrite",
             )
     timer = time.perf_counter()
     try:

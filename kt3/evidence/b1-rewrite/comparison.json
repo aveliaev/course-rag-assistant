@@ -1,0 +1,165 @@
+{
+  "full": {
+    "left": "rag-b0-reference",
+    "right": "rag-b1-rewrite",
+    "cases": 148,
+    "pairs": 444,
+    "metrics": {
+      "gold_hit_5": {
+        "total": 366,
+        "left": 158,
+        "right": 180,
+        "improved": 25,
+        "regressed": 3,
+        "delta_pp": 6.01,
+        "paired_ci95_pp": [
+          1.91,
+          10.66
+        ]
+      },
+      "gold_hit_20": {
+        "total": 366,
+        "left": 195,
+        "right": 205,
+        "improved": 10,
+        "regressed": 0,
+        "delta_pp": 2.73,
+        "paired_ci95_pp": [
+          0.27,
+          5.74
+        ]
+      },
+      "cited_gold_document": {
+        "total": 366,
+        "left": 151,
+        "right": 153,
+        "improved": 18,
+        "regressed": 16,
+        "delta_pp": 0.55,
+        "paired_ci95_pp": [
+          -4.1,
+          5.46
+        ]
+      },
+      "status_ok": {
+        "total": 444,
+        "left": 228,
+        "right": 243,
+        "improved": 35,
+        "regressed": 20,
+        "delta_pp": 3.38,
+        "paired_ci95_pp": [
+          -0.68,
+          7.66
+        ]
+      }
+    },
+    "left_cost": {
+      "calls": 426,
+      "tokens": 694663,
+      "p50": 1.4983,
+      "p95": 2.0351,
+      "errors": 0
+    },
+    "right_cost": {
+      "calls": 870,
+      "tokens": 707061,
+      "p50": 2.01445,
+      "p95": 2.722,
+      "errors": 5
+    }
+  },
+  "slice_ids": [
+    "E069",
+    "E074",
+    "E077",
+    "E100",
+    "E112",
+    "E116",
+    "E134",
+    "E150",
+    "E168",
+    "E220",
+    "E224",
+    "E297"
+  ],
+  "slice": {
+    "left": "rag-b0-reference",
+    "right": "rag-b1-rewrite",
+    "cases": 12,
+    "pairs": 36,
+    "metrics": {
+      "gold_hit_5": {
+        "total": 36,
+        "left": 24,
+        "right": 26,
+        "improved": 3,
+        "regressed": 1,
+        "delta_pp": 5.56,
+        "paired_ci95_pp": [
+          -8.33,
+          25.0
+        ]
+      },
+      "gold_hit_20": {
+        "total": 36,
+        "left": 27,
+        "right": 27,
+        "improved": 0,
+        "regressed": 0,
+        "delta_pp": 0.0,
+        "paired_ci95_pp": [
+          0.0,
+          0.0
+        ]
+      },
+      "cited_gold_document": {
+        "total": 36,
+        "left": 24,
+        "right": 23,
+        "improved": 3,
+        "regressed": 4,
+        "delta_pp": -2.78,
+        "paired_ci95_pp": [
+          -25.0,
+          22.22
+        ]
+      },
+      "status_ok": {
+        "total": 36,
+        "left": 27,
+        "right": 27,
+        "improved": 1,
+        "regressed": 1,
+        "delta_pp": 0.0,
+        "paired_ci95_pp": [
+          -8.33,
+          8.33
+        ]
+      }
+    },
+    "left_cost": {
+      "calls": 33,
+      "tokens": 55857,
+      "p50": 1.4999500000000001,
+      "p95": 2.0485,
+      "errors": 0
+    },
+    "right_cost": {
+      "calls": 69,
+      "tokens": 61406,
+      "p50": 2.07635,
+      "p95": 2.711,
+      "errors": 0
+    }
+  },
+  "rewrite": {
+    "rewrite_calls": 444,
+    "rewrite_tokens": 26294,
+    "rewrite_changed": 397,
+    "fallback_reasons": {
+      "protected_details_changed": 42,
+      "timeout": 1
+    }
+  }
+}

@@ -191,12 +191,16 @@ class Rag:
         threshold=0.5,
         planning=False,
         reference_only=False,
+        rewrite_query=False,
     ):
+        if rewrite_query and not reference_only:
+            raise ValueError("Query rewriting requires reference mode")
         self.search = search
         self.client = client
         self.sandbox = None if reference_only else (sandbox or Sandbox())
         self.threshold = threshold
         self.planning = planning
+        self.rewrite_query = rewrite_query
 
     def turn(
         self, space, session, profile, text, now, button=None, limit=None, fail=None
@@ -205,7 +209,7 @@ class Rag:
         deadline = Deadline(15)
         default_limit = 6
         if self.sandbox is None:
-            default_limit = 4
+            default_limit = 5 if self.rewrite_query else 4
         elif self.planning:
             default_limit = 7
         steps = Steps(limit if limit is not None else default_limit)
@@ -281,10 +285,18 @@ class Rag:
             linked = self.search.linked_syllabus(text)
             if followup and (period or linked):
                 query = history[-1][0] if not linked else history[-1][0] + " " + text
+            retrieval_query = query
+            if self.rewrite_query:
+                from fkn_assistant.rewrite import rewrite
+
+                steps.take("rewrite")
+                trace["rewrite"] = {}
+                retrieval_query = rewrite(self.client, query, deadline, trace["rewrite"])
+                deadline.remaining("search", 3)
             steps.take("search")
             if fail == "search":
                 raise ApiError("search", "search_unavailable")
-            hits = self.search.retrieve(query, profile, period, deadline)
+            hits = self.search.retrieve(retrieval_query, profile, period, deadline)
             trace["retrieved"] = [
                 {
                     k: h[k]
@@ -362,16 +374,16 @@ class Rag:
                 else "Сервис временно недоступен. Не удалось проверить результат.",
             ), trace
         finally:
-            if plan := trace.get("plan"):
-                trace["calls"] += plan["calls"]
-                plan_usage = plan.get("usage", {})
+            if preprocessing := trace.get("plan") or trace.get("rewrite"):
+                trace["calls"] += preprocessing["calls"]
+                preprocessing_usage = preprocessing.get("usage", {})
                 trace["answer_model"] = trace["model"]
                 trace["answer_usage"] = trace["usage"]
                 trace["usage"] = {
-                    k: (trace["answer_usage"].get(k) or 0) + (plan_usage.get(k) or 0)
-                    for k in trace["answer_usage"].keys() | plan_usage.keys()
+                    k: (trace["answer_usage"].get(k) or 0) + (preprocessing_usage.get(k) or 0)
+                    for k in trace["answer_usage"].keys() | preprocessing_usage.keys()
                 }
-                trace["model"] = trace["model"] or plan.get("model")
+                trace["model"] = trace["model"] or preprocessing.get("model")
             trace["latency_sec"] = round(time.monotonic() - start, 4)
 
     def generate(self, text, profile, now, history, hits, steps, trace, deadline):

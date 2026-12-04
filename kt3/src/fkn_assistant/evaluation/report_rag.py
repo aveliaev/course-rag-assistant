@@ -31,11 +31,12 @@ def render(run, grade_path):
     ]
     first = [r for r in rows if r["repeat"] == 1]
     search_only = settings["variant"] == "search-only"
-    reference_only = settings["variant"] == "rag-b0-reference"
+    reference_only = settings["variant"] in ("rag-b0-reference", "rag-b1-rewrite")
     title = {
         "search-only": "Поиск и правила без генерации",
         "rag-b0": "RAG-бейзлайн B0",
         "rag-b0-reference": "Справочный RAG B0",
+        "rag-b1-rewrite": "Справочный B1 с переформулированием",
         "rag-b1": "RAG-система B1 с разбором намерения",
     }[settings["variant"]]
     lines = [
@@ -90,7 +91,7 @@ def render(run, grade_path):
     if reference_only:
         lines.extend([
             "",
-            "Справочный режим использует исходный вопрос, гибридный поиск и до одного вызова GigaChat. "
+            "Справочный режим использует гибридный поиск. "
             "Черновики и заявки недоступны. Тесты полей форм неприменимы. "
             "Статус и маршрут сверяются с исходным эталоном, в котором часть кейсов ожидает действие.",
         ])

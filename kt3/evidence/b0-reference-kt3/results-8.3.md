@@ -52,4 +52,4 @@ PYTHONPATH=kt3/src kt3/.venv/bin/python -m fkn_assistant.evaluation.runner \
   --output kt3/runs/b0-reference-kt3
 ~~~
 
-[Архив прогона с ответами и конфигурацией](evidence.tar.gz)
+[Архив прогона с ответами и конфигурацией](evidence.tar.gz) · [Воспроизведение 20 ходов в чистом окружении](reproduction-smoke.md) · [Пакет независимой проверки](human-review.md) · [ИИ-оценка 50 ответов](semantic-review-ai.md)
