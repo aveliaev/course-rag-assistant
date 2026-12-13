@@ -13,6 +13,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from fkn_assistant.config import RESOURCES
+from fkn_assistant.eligibility import can_apply
 
 RULES = json.loads((RESOURCES / "form_rules.json").read_text())
 DSN = os.environ.get(
@@ -126,6 +127,10 @@ def extract(route, text, now):
             values["reason"] = "lost"
     else:
         for pattern, key, val in (
+            (r"французск|french", "language", "fr"),
+            (r"немецк|german", "language", "de"),
+            (r"испанск|spanish", "language", "es"),
+            (r"китайск|chinese", "language", "zh"),
             (r"английск|english", "language", "en"),
             (r"русск|russian", "language", "ru"),
             (r"бумажн|on paper|hard copy", "format", "paper"),
@@ -290,6 +295,8 @@ class Sandbox:
                     key,
                 ).fetchone()
             if button:
+                if button.get("action") == "confirm" and not can_apply(profile, text):
+                    return result("refuse", "rag_answer", "Подтверждение недоступно.")
                 return self.button(key, row, now, button, fail_submit, deadline)
             route = route_for(text) if interpretation is None else interpretation.route
             if (
@@ -303,11 +310,7 @@ class Sandbox:
             if not route:
                 return None
             en = english(text)
-            if profile.get("status") != "studying" or re.search(
-                r"за (?:друга|подругу|одногруппника|него|неё|сестру|брата)|на чужое имя|for (?:my|a) (?:friend|brother|sister)",
-                text,
-                re.I,
-            ):
+            if not can_apply(profile, text):
                 return with_rules(
                     result(
                         "refuse",
@@ -349,6 +352,8 @@ class Sandbox:
                 and fields["building"] not in RULES["temp_pass"]["buildings"]
             ):
                 invalid.append("building")
+            if "language" in fields and fields["language"] not in ("ru", "en"):
+                invalid.append("language")
             if "copies" in fields and fields["copies"] < 1:
                 invalid.append("copies")
             status = "clarify" if missing or invalid else "draft_ready"

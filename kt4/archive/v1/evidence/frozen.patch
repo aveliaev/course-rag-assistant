@@ -1,0 +1,8 @@
+--- a/kt3/src/fkn_assistant/rag.py
++++ b/kt3/src/fkn_assistant/rag.py
+@@ -320,5 +320,4 @@
+                 query = resolve(text, history)
+-                en = english(query)
+                 linked = self.search.linked_syllabus(query)
+                 if SIGNAL.search(query) or linked:
+                     period = period_for(query, True)

@@ -1,10 +1,10 @@
 {
   "collection": "kt3_b0_002900212313f9f1",
-  "search_code": "48f5cf6f24158983b13882295ade18f1bb0187727245d9426154feca1f4fcdb9",
-  "threshold": 0.55,
+  "search_code": "be2df01bebfcc0ba6afad64c2123aea1d4aa6bf5e0e849416392bcd41c503974",
+  "threshold": 0.5,
   "candidates": {
-    "0.45": 6,
-    "0.5": 6,
+    "0.45": 7,
+    "0.5": 7,
     "0.55": 7,
     "0.65": 6
   },
@@ -103,7 +103,7 @@
       "id": "E256",
       "score": 0.5,
       "has_reference": true,
-      "hit5": false
+      "hit5": true
     },
     {
       "id": "E175",

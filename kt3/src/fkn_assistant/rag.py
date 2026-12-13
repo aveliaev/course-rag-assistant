@@ -22,6 +22,7 @@ from fkn_assistant.model_client import (
 from fkn_assistant.providers.gigachat import MODEL
 from fkn_assistant.rag_answer import RagAnswer
 
+FINAL_PROMPT = (RESOURCES / "grounded_prompt.txt").read_text()
 PROMPT = (RESOURCES / "rag_prompt.txt").read_text()
 OPTIONS: GenerationOptions = {
     "model": MODEL,
@@ -83,7 +84,7 @@ class Search:
         }
         return next(iter(resolved)) if len(resolved) == 1 else None
 
-    def retrieve(self, question, profile, period, deadline=None):
+    def filters(self, question, profile, period, *, discovery=False):
         programs = [
             r["program_id"]
             for r in self.programs
@@ -118,6 +119,9 @@ class Search:
                     must=[eq("doc_kind", "syllabus"), eq("academic_year", period)]
                 )
             )
+        elif discovery:
+            # Candidates for clarification only. Never feed undated syllabi to generation.
+            versions.append(eq("doc_kind", "syllabus"))
         levels = {
             "Бакалавриат": "Бакалавриат/специалитет",
             "Магистратура": "Магистратура",
@@ -125,7 +129,7 @@ class Search:
         allowed_levels = [eq("level", "")]
         if profile["level"] in levels:
             allowed_levels.append(eq("level", levels[profile["level"]]))
-        condition = qm.Filter(
+        return qm.Filter(
             must=[
                 qm.Filter(should=scopes),
                 qm.Filter(should=versions),
@@ -138,6 +142,17 @@ class Search:
                 ),
             ]
         )
+
+    def retrieve(self, question, profile, period, deadline=None):
+        condition = self.filters(question, profile, period)
+        return self._rank(question, condition, deadline)
+
+    def discover(self, question, profile, period, diagnostics):
+        """Offline experiment only. Does not authorize an answer for any year."""
+        condition = self.filters(question, profile, period, discovery=True)
+        return self._rank(question, condition, None, diagnostics)
+
+    def _rank(self, question, condition, deadline, diagnostics=None):
         dense = self.encoder.encode(["query: " + question])[0].tolist()
         both = [
             qm.Prefetch(using="dense", query=dense, limit=20, filter=condition),
@@ -145,6 +160,17 @@ class Search:
                 using="bm25", query=sparse(question), limit=20, filter=condition
             ),
         ]
+        if diagnostics is not None:
+            for part in both:
+                points = self.client.query_points(
+                    self.index["collection"],
+                    using=part.using,
+                    query=part.query,
+                    query_filter=condition,
+                    limit=20,
+                    with_payload=["doc_id"],
+                ).points
+                diagnostics[part.using] = [p.payload["doc_id"] for p in points]
         client = self.client
         if deadline is not None:
             timeout = deadline.remaining("search", 3)
@@ -192,6 +218,7 @@ class Rag:
         planning=False,
         reference_only=False,
         rewrite_query=False,
+        final=False,
     ):
         if rewrite_query and not reference_only:
             raise ValueError("Query rewriting requires reference mode")
@@ -199,6 +226,7 @@ class Rag:
         self.client = client
         self.sandbox = None if reference_only else (sandbox or Sandbox())
         self.threshold = threshold
+        self.final = final
         self.planning = planning
         self.rewrite_query = rewrite_query
 
@@ -244,7 +272,9 @@ class Rag:
             if self.sandbox is None:
                 if button is not None:
                     return result(
-                        "refuse", "rag_answer", "Действие недоступно в справочном режиме."
+                        "refuse",
+                        "rag_answer",
+                        "Действие недоступно в справочном режиме.",
                     ), trace
             else:
                 form_args = {}
@@ -285,18 +315,29 @@ class Rag:
             linked = self.search.linked_syllabus(text)
             if followup and (period or linked):
                 query = history[-1][0] if not linked else history[-1][0] + " " + text
+            if self.final:
+                from fkn_assistant.answer_policy import select_evidence
+                from fkn_assistant.course_context import resolve
+
+                query = resolve(text, history)
+                en = english(query)
+                linked = self.search.linked_syllabus(query)
+                period = period_for(query, True)
             retrieval_query = query
             if self.rewrite_query:
                 from fkn_assistant.rewrite import rewrite
 
                 steps.take("rewrite")
                 trace["rewrite"] = {}
-                retrieval_query = rewrite(self.client, query, deadline, trace["rewrite"])
+                retrieval_query = rewrite(
+                    self.client, query, deadline, trace["rewrite"]
+                )
                 deadline.remaining("search", 3)
             steps.take("search")
             if fail == "search":
                 raise ApiError("search", "search_unavailable")
             hits = self.search.retrieve(retrieval_query, profile, period, deadline)
+            confidence = max((hit["score"] for hit in hits), default=0)
             trace["retrieved"] = [
                 {
                     k: h[k]
@@ -304,7 +345,13 @@ class Rag:
                 }
                 for h in hits
             ]
-            if COURSE.search(query) and not (period or linked):
+            choice = None
+            if self.final:
+                hits, choice = select_evidence(query, period, linked, hits, en)
+                trace["evidence_ids"] = [h["citation_id"] for h in hits[:5]]
+            if choice:
+                response = choice
+            elif not self.final and COURSE.search(query) and not (period or linked):
                 response = result(
                     "clarify",
                     "rag_answer",
@@ -312,7 +359,7 @@ class Rag:
                     if en
                     else "Уточни фактический период изучения дисциплины (например, 2025/2026) или пришли ссылку на ПУД.",
                 )
-            elif not hits or hits[0]["score"] < self.threshold:
+            elif not hits or confidence < self.threshold:
                 response = result(
                     "refuse",
                     "rag_answer",
@@ -323,11 +370,22 @@ class Rag:
             else:
                 steps.take("context")
                 response = self.generate(
-                    text, profile, now, history, hits[:5], steps, trace, deadline
+                    query if self.final else text,
+                    profile,
+                    now,
+                    history,
+                    hits[:5],
+                    steps,
+                    trace,
+                    deadline,
                 )
             if self.sandbox is not None:
                 self.sandbox.remember(
-                    key, clock, text, response["answer"], deadline=deadline
+                    key,
+                    clock,
+                    query if self.final else text,
+                    response["answer"],
+                    deadline=deadline,
                 )
             return response, trace
         except Exhausted as exc:
@@ -380,7 +438,8 @@ class Rag:
                 trace["answer_model"] = trace["model"]
                 trace["answer_usage"] = trace["usage"]
                 trace["usage"] = {
-                    k: (trace["answer_usage"].get(k) or 0) + (preprocessing_usage.get(k) or 0)
+                    k: (trace["answer_usage"].get(k) or 0)
+                    + (preprocessing_usage.get(k) or 0)
                     for k in trace["answer_usage"].keys() | preprocessing_usage.keys()
                 }
                 trace["model"] = trace["model"] or preprocessing.get("model")
@@ -402,7 +461,8 @@ class Rag:
             f"S{i} | {h['title']} | {h['clause_id']} | {h['version']}\n{h['text']}"
             for i, h in enumerate(hits, 1)
         ]
-        pieces = [PROMPT, base, *previous, *excerpts]
+        prompt = FINAL_PROMPT if self.final else PROMPT
+        pieces = [prompt, base, *previous, *excerpts]
         sizes = self.client.count_tokens(MODEL, pieces, deadline)
         history_sizes = sizes[2 : 2 + len(previous)]
         context = sizes[2 + len(previous) :]
@@ -431,7 +491,7 @@ class Rag:
         steps.take("generate")
         deadline.remaining("chat", 12)
         messages = [
-            {"role": "system", "content": PROMPT},
+            {"role": "system", "content": prompt},
             {"role": "user", "content": content},
         ]
         trace["calls"] = 1
@@ -444,7 +504,10 @@ class Rag:
             finish_reason=completion.finish_reason,
         )
         try:
-            obj = RagAnswer.from_response(completion.text)
+            from fkn_assistant.rag_answer import normalize_reply
+
+            raw = normalize_reply(completion.text) if self.final else completion.text
+            obj = RagAnswer.from_response(raw)
         except ValidationError as exc:
             trace["validation_error"] = {
                 "stage": "schema",
@@ -463,6 +526,15 @@ class Rag:
                 }
                 obj = None
         trace["model_schema_and_citations_ok"] = obj is not None
+        if obj is None and self.final:
+            trace["fallback"] = "unverified_reply"
+            return result(
+                "refuse",
+                "rag_answer",
+                "I could not verify the answer."
+                if english(text)
+                else "Не удалось проверить ответ и его источники.",
+            )
         if obj is None:
             ids = [0]
             answer = result("answer_partial", "rag_answer", used[0]["text"][:740])

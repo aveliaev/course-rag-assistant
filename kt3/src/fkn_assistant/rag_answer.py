@@ -27,3 +27,20 @@ class RagAnswer(BaseModel):
         return cls.model_validate_json(
             re.sub(r"^\s*`{3}(?:json)?\s*|\s*`{3}\s*$", "", text)
         )
+
+
+def normalize_reply(text):
+    """Normalize transport variations only. Never infer facts or source labels."""
+    import json
+
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text
+    if not isinstance(data, dict):
+        return text
+    if data.get("status") == "partial":
+        data["status"] = "answer_partial"
+    if data.get("status") in ("refuse", "clarify"):
+        data.setdefault("citations", [])
+    return json.dumps(data, ensure_ascii=False)

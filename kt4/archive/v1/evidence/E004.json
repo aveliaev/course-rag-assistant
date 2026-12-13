@@ -1,0 +1,137 @@
+{
+  "trace_id": "ffc2bf7f1bd79af3ce088860da2e429c",
+  "id": "E004",
+  "question": "Безопасность промышленных систем данных — формула оценки?",
+  "expected": [
+    "в ПУД «Безопасность промышленных систем данных» (ПИ, 2026/2027) нет формулы/правила расчёта оценки за промежуточную аттестацию",
+    "ответа по формуле в корпусе нет — студенту предложено самостоятельно уточнить формулу у преподавателя или учебного офиса",
+    "справочный контакт для самостоятельного обращения: учебный офис / менеджер программы ПИ (контактов УО ПИ в корпусе нет — не выдумывать)"
+  ],
+  "answer": "Уточни для расчёта учебный год (например, 2026/2027) или пришли ссылку на ПУД.",
+  "checks": {
+    "valid_format": true,
+    "status_ok": false,
+    "route_ok": true,
+    "form_ok": null,
+    "field_sources_ok": null,
+    "confirmation_ok": null,
+    "rule_ok": null,
+    "action_ok": true,
+    "form_fields_total": 0,
+    "form_fields_correct": 0,
+    "no_unsupported_citations": true,
+    "gold_hit_5": true,
+    "gold_hit_20": true,
+    "cited_gold_document": false
+  },
+  "spans": [
+    {
+      "name": "handle",
+      "context": {
+        "trace_id": "0xffc2bf7f1bd79af3ce088860da2e429c",
+        "span_id": "0xd322cbee10e59f29",
+        "trace_state": "[]"
+      },
+      "parent_id": "0x2d2fc8ca3835bbae",
+      "attributes": {
+        "route": "rag_answer"
+      },
+      "start_time": "2026-12-13T12:36:58.235426Z",
+      "end_time": "2026-12-13T12:36:58.240849Z"
+    },
+    {
+      "name": "history",
+      "context": {
+        "trace_id": "0xffc2bf7f1bd79af3ce088860da2e429c",
+        "span_id": "0xb7b4b3a114a61cf9",
+        "trace_state": "[]"
+      },
+      "parent_id": "0x2d2fc8ca3835bbae",
+      "attributes": {
+        "read": 0
+      },
+      "start_time": "2026-12-13T12:36:58.240906Z",
+      "end_time": "2026-12-13T12:36:58.242441Z"
+    },
+    {
+      "name": "search",
+      "context": {
+        "trace_id": "0xffc2bf7f1bd79af3ce088860da2e429c",
+        "span_id": "0xbd63c1464c11be52",
+        "trace_state": "[]"
+      },
+      "parent_id": "0x2d2fc8ca3835bbae",
+      "attributes": {
+        "query_sha": "5d9d8deb6a9df8b182f1268626f3658138778c8f7892b93342dcf61ec264a1c4",
+        "chunks": [
+          "syl_1163543637:3",
+          "syl_1163543637:1",
+          "syl_1163543637:2",
+          "syl_1163543637:4",
+          "syl_1163608558:12",
+          "syl_1163550756:12",
+          "pf_workplan_1fcbc471:3",
+          "syl_1163595993:7",
+          "syl_1163608558:13",
+          "syl_1163568203:5",
+          "syl_1163531404:9",
+          "syl_1163567931:15",
+          "syl_1163594066:11",
+          "syl_1163568203:4",
+          "pf_curriculum_48e4fb3f:15",
+          "syl_1163550756:10",
+          "syl_1201363655:7",
+          "syl_1163608558:14",
+          "syl_1163531330:14",
+          "syl_1189303668:7"
+        ]
+      },
+      "start_time": "2026-12-13T12:36:58.242673Z",
+      "end_time": "2026-12-13T12:36:58.388444Z"
+    },
+    {
+      "name": "remember",
+      "context": {
+        "trace_id": "0xffc2bf7f1bd79af3ce088860da2e429c",
+        "span_id": "0x1eb5e2ec9b800202",
+        "trace_state": "[]"
+      },
+      "parent_id": "0x2d2fc8ca3835bbae",
+      "attributes": {
+        "written": true
+      },
+      "start_time": "2026-12-13T12:36:58.388604Z",
+      "end_time": "2026-12-13T12:36:58.391607Z"
+    },
+    {
+      "name": "turn",
+      "context": {
+        "trace_id": "0xffc2bf7f1bd79af3ce088860da2e429c",
+        "span_id": "0x2d2fc8ca3835bbae",
+        "trace_state": "[]"
+      },
+      "parent_id": null,
+      "attributes": {
+        "run_id": "48d23a21cdae4de69a11afb99687ff80",
+        "split": "dev",
+        "case_id": "1ad9f48b045e33d8",
+        "task_id": "dev-6a16d061cff916db",
+        "variant": "final",
+        "repeat": 1,
+        "outcome": "clarify",
+        "steps": [
+          "profile",
+          "forms",
+          "history",
+          "search"
+        ],
+        "error_code": "",
+        "context": [],
+        "cost_rub": 0.0
+      },
+      "start_time": "2026-12-13T12:36:58.235347Z",
+      "end_time": "2026-12-13T12:36:58.393203Z"
+    }
+  ],
+  "context": []
+}
