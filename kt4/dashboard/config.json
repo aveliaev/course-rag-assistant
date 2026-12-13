@@ -1,0 +1,31 @@
+{
+  "title": "КТ4 · Наблюдаемость Final v2 и reference",
+  "evidence": "../evidence",
+  "percentile": "nearest-rank-up",
+  "filters": ["variant", "split", "repeat", "run_id", "case_type", "route"],
+  "operations": ["search", "history", "remember", "handle", "count_tokens", "generate"],
+  "free_quota_note": "В архиве cost_rub = 0: допущение, что все вызовы GigaChat-3-Ultra прошли в бесплатной квоте Freemium. У Ultra нет опубликованной платной ставки.",
+  "tariffs": [
+    {
+      "id": "lite",
+      "label": "Расчёт по ставке Lite из §3.3",
+      "rub_per_1k_input": 0.20,
+      "rub_per_1k_output": 0.20,
+      "source": "design_doc_kt4.md §3.3: AI Studio, синхронный API, 19.10.2026, с НДС"
+    },
+    {
+      "id": "pro",
+      "label": "Расчёт по ставке Pro 5.1 из §3.3",
+      "rub_per_1k_input": 0.80,
+      "rub_per_1k_output": 0.80,
+      "source": "design_doc_kt4.md §3.3: AI Studio, синхронный API, 19.10.2026, с НДС"
+    }
+  ],
+  "expected": {
+    "reference": {"turns": 900, "calls": 870, "p95_e2e_ms": 2257, "p95_ttft_ms": 1887, "tokens": 1433515},
+    "final": {"turns": 900, "calls": 771, "p95_e2e_ms": 2262, "p95_ttft_ms": 1858, "tokens": 1028774},
+    "final_protective_refusals": 86,
+    "turns": 1800,
+    "spans": 9366
+  }
+}
