@@ -50,6 +50,29 @@ def mean(values):
     return sum(values) / len(values) if values else None
 
 
+# Limits from kt3/src/fkn_assistant/rag.py Rag.generate: the sources and the whole input
+# are trimmed after count_tokens, before the model call.
+SOURCE_LIMIT, INPUT_LIMIT, FRAMING_RESERVE, HISTORY_LIMIT = 2000, 2900, 80, 400
+
+
+def input_budget(sizes, history_pairs, used_chunks):
+    """Rebuild input_budget of Rag.generate from count_tokens sizes.
+
+    sizes = [system prompt, question block, *history pairs, *excerpts]. The trimming is
+    deterministic, so the number of kept excerpts must equal len(turn.context).
+    """
+    history = list(sizes[2 : 2 + history_pairs])
+    context = list(sizes[2 + history_pairs :])
+    total = len(context)
+    prefix = sizes[0] + sizes[1] + sum(history) + FRAMING_RESERVE
+    while history and (sum(history) + sizes[1] > HISTORY_LIMIT or prefix + sum(context) > INPUT_LIMIT):
+        prefix -= history.pop(0)
+    while context and (sum(context) > SOURCE_LIMIT or prefix + sum(context) > INPUT_LIMIT):
+        context.pop()
+    assert len(context) == used_chunks, (len(context), used_chunks)
+    return {"sources": sum(context), "history": sum(history), "kept": len(context), "dropped": total - len(context)}
+
+
 def load(evidence):
     spans = read_jsonl(evidence / "spans.jsonl.gz")
     metrics = {r["trace_id"]: r for r in read_jsonl(evidence / "metrics.jsonl.gz")}
@@ -70,7 +93,13 @@ def load(evidence):
         handle = named["handle"]
         history = named["history"]
         remember = named["remember"]
-        sizes = [n for s in named["count_tokens"] for n in s["attributes"]["sizes"]]
+        budget = None
+        if "input_budget.sources" in a:  # runs after the KT4 fixes write it on the turn span
+            budget = {"sources": a["input_budget.sources"], "history": a.get("input_budget.history", 0),
+                      "kept": len(a["context"]), "dropped": a.get("input_budget.dropped_sources", 0)}
+        elif named["count_tokens"] and gen:
+            budget = input_budget(named["count_tokens"][0]["attributes"]["sizes"],
+                                  history[0]["attributes"]["read"] if history else 0, len(a["context"]))
         rows.append(
             {
                 "trace": trace_id,
@@ -93,7 +122,8 @@ def load(evidence):
                 "calls": len(gen),
                 "steps": len(a["steps"]),
                 "ctx_chunks": len(a["context"]),
-                "ctx_tokens": sum(sizes) if named["count_tokens"] else None,
+                "src_tokens": budget["sources"] if budget else None,
+                "src_dropped": budget["dropped"] if budget else None,
                 "hist_read": history[0]["attributes"]["read"] if history else None,
                 "remembered": remember[0]["attributes"]["written"] if remember else None,
                 "ops": dict(Counter(s["name"] for s in children)),
@@ -148,9 +178,14 @@ def aggregate(rows, config):
             "remember_written": frac(sum(r["remembered"] is True for r in rows),
                                      sum(r["remembered"] is not None for r in rows)),
             "ctx_chunks_mean": mean([r["ctx_chunks"] for r in rows]),
-            "ctx_tokens": {"n": len([r for r in rows if r["ctx_tokens"] is not None]),
-                           "p50": median([r["ctx_tokens"] for r in rows if r["ctx_tokens"] is not None]),
-                           "p95": p95([r["ctx_tokens"] for r in rows if r["ctx_tokens"] is not None])},
+            "src_tokens": {"n": len([r for r in rows if r["src_tokens"] is not None]),
+                           "p50": median([r["src_tokens"] for r in rows if r["src_tokens"] is not None]),
+                           "p95": p95([r["src_tokens"] for r in rows if r["src_tokens"] is not None])},
+            "trimmed": frac(sum(bool(r["src_dropped"]) for r in rows),
+                            sum(r["src_dropped"] is not None for r in rows)),
+            "prompt_tokens": {"n": len([r for r in rows if r["calls"]]),
+                              "p50": median([r["pin"] for r in rows if r["calls"]]),
+                              "p95": p95([r["pin"] for r in rows if r["calls"]])},
             "turns_per_task_max": max((len(t) for t in tasks.values()), default=0),
         },
         "cost": {},
@@ -204,6 +239,9 @@ def check(rows, span_count, evidence, config):
                 same(f"{split}.{variant}.{k}.p95", a[k]["p95"], s[k]["p95"])
             same(f"{split}.{variant}.steps.p95", a["steps_turn"]["p95"], s["steps"]["p95"])
             same(f"{split}.{variant}.steps.mean", a["steps_turn"]["mean"], s["steps"]["mean"])
+    for variant in ("reference", "final"):
+        agg = aggregate([r for r in rows if r["variant"] == variant], config)
+        same(f"{variant}.trimmed_generations", agg["state"]["trimmed"]["num"], exp[variant]["trimmed_generations"])
     final = aggregate([r for r in rows if r["variant"] == "final"], config)
     same("final.unverified_reply", final["fallbacks"].get("unverified_reply", 0),
          exp["final_protective_refusals"])
@@ -285,7 +323,9 @@ def report(rows, config, problems):
     md.append(line("Из них история непуста", lambda a: pct(a["state"]["history_nonempty"])))
     md.append(line("Запись в историю успешна", lambda a: pct(a["state"]["remember_written"])))
     md.append(line("Фрагментов в контексте, среднее", lambda a: fmt(a["state"]["ctx_chunks_mean"], 2)))
-    md.append(line("Токенов контекста P50 / P95", lambda a: f"{fmt(a['state']['ctx_tokens']['p50'])} / {fmt(a['state']['ctx_tokens']['p95'])}"))
+    md.append(line("Токенов источников после обрезки P50 / P95", lambda a: f"{fmt(a['state']['src_tokens']['p50'])} / {fmt(a['state']['src_tokens']['p95'])}"))
+    md.append(line("Генераций с обрезкой источников", lambda a: pct(a["state"]["trimmed"])))
+    md.append(line("Полный вход модели (prompt_tokens) P50 / P95", lambda a: f"{fmt(a['state']['prompt_tokens']['p50'])} / {fmt(a['state']['prompt_tokens']['p95'])}"))
     md.append(line("Максимум ходов в задаче", lambda a: fmt(a["state"]["turns_per_task_max"])))
     md.append("\nВсе задачи прогона одноходовые, поэтому история всегда пуста при чтении. Вытеснения из "
               "памяти, долю нерелевантных фрагментов истории и попадание сохранённого состояния в ответ "

@@ -17,7 +17,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from fkn_assistant.config import BASE, PACKAGE, REPO, RESOURCES
 from fkn_assistant.course_search import CourseSearch
 from fkn_assistant.evaluation.dataset import digest, snapshot, write_json
-from fkn_assistant.evaluation.observation import Observed, first_token
+from fkn_assistant.evaluation.observation import Observed, first_token, traced_turn
 from fkn_assistant.evaluation.rag_eval import attempt
 from fkn_assistant.providers.gigachat import ApiError
 from fkn_assistant.providers.streaming import Stream
@@ -45,7 +45,9 @@ def init(search, client):
         )
         if app.sandbox:
             app.sandbox = Observed(app.sandbox, local.tracer)
-        local.apps[mode] = app
+        # One root span per incoming turn, around the app only: the evaluator's gold
+        # comparison and sandbox journal reads in attempt() stay outside user latency.
+        local.apps[mode] = traced_turn(app, local.tracer, lambda: local.attrs)
 
 
 def run_one(job):
@@ -61,20 +63,13 @@ def run_one(job):
         repeat=i,
     )
     local.export.clear()
-    with local.tracer.start_as_current_span("turn", attributes=attrs) as span:
-        row = attempt(local.apps[mode], case, profile, i, run_id + mode)
-        error = row["error"] or {}
-        if error.get("code") in (400, 401, 402, 403, 404, 429):
-            raise ApiError(error["stage"], error["code"])
-        span.set_attributes(
-            dict(
-                outcome=row["parsed"]["status"],
-                steps=row["trace"]["steps"],
-                error_code=str(error.get("code", "")),
-                context=[h["citation_id"] for h in row["trace"]["context"]],
-                cost_rub=0.0,
-            )
-        )
+    local.attrs = attrs
+    app = local.apps[mode]
+    row = attempt(app, case, profile, i, run_id + mode)
+    error = row["error"] or {}
+    if error.get("code") in (400, 401, 402, 403, 404, 429):
+        raise ApiError(error["stage"], error["code"])
+    span = app.last_span
     row.update(attrs)
     row["case_id"] = case["id"]
     row["trace_id"] = format(span.get_span_context().trace_id, "032x")

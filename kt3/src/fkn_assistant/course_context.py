@@ -2,6 +2,7 @@
 
 import re
 
+from fkn_assistant.decisions import note
 from fkn_assistant.forms import result
 
 SIGNAL = re.compile(
@@ -40,6 +41,14 @@ def decide(question, period, linked, hits, en):
             or period
             and period != linked[1]
         ):
+            note(
+                "policy",
+                "linked_syllabus_mismatch",
+                linked_doc=linked[0],
+                linked_in_hits=any(h["doc_id"] == linked[0] for h in courses),
+                period=period or "",
+                linked_period=linked[1] or "",
+            )
             return result(
                 "refuse",
                 "rag_answer",
@@ -65,6 +74,14 @@ def decide(question, period, linked, hits, en):
             )
         if extra:
             parts.append("the course track" if en else "реализацию курса или поток")
+        note(
+            "policy",
+            "period_or_track_missing",
+            missing=(["academic_year"] if not period else []) + (["track"] if extra else []),
+            track_course=bool(TRACK.search(question)),
+            track_choice=bool(CHOICE.search(question)),
+            syllabi_in_hits=len(courses),
+        )
         return result(
             "clarify",
             "rag_answer",
@@ -73,6 +90,7 @@ def decide(question, period, linked, hits, en):
             + (" or send a syllabus link." if en else " или пришли ссылку на ПУД."),
         )
     if not courses:
+        note("policy", "no_syllabus_for_period", period=period, hits=len(hits))
         return result(
             "refuse",
             "rag_answer",

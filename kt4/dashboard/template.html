@@ -119,7 +119,8 @@ function aggregate(rows) {
   const outcomes = {}; for (const r of rows) outcomes[r.outcome] = (outcomes[r.outcome] || 0) + 1;
   const ops = {}; for (const op of C.operations) ops[op] = frac(sum(rows, r => r.op_errors[op] || 0), sum(rows, r => r.ops[op] || 0));
   const withHist = rows.filter(r => r.hist_read != null), withRem = rows.filter(r => r.remembered != null);
-  const ctx = rows.filter(r => r.ctx_tokens != null).map(r => r.ctx_tokens);
+  const src = rows.filter(r => r.src_tokens != null).map(r => r.src_tokens);
+  const withBudget = rows.filter(r => r.src_dropped != null), gens = rows.filter(r => r.calls).map(r => r.pin);
   const cost = {};
   for (const t of C.tariffs) { const total = sum(rows, r => r.pin * t.rub_per_1k_input + r.pout * t.rub_per_1k_output) / 1000;
     cost[t.id] = { total, per_turn: n ? total / n : null, per_task: tasks.size ? total / tasks.size : null }; }
@@ -140,7 +141,9 @@ function aggregate(rows) {
     stepsTask: { n: taskSteps.length, mean: mean(taskSteps), p95: p95(taskSteps), values: taskSteps },
     hist: frac(withHist.length, n), histNonEmpty: frac(count(withHist, r => r.hist_read > 0), withHist.length),
     remember: frac(count(withRem, r => r.remembered === true), withRem.length),
-    ctxChunks: mean(rows.map(r => r.ctx_chunks)), ctxTokens: { n: ctx.length, p50: median(ctx), p95: p95(ctx) },
+    ctxChunks: mean(rows.map(r => r.ctx_chunks)), srcTokens: { n: src.length, p50: median(src), p95: p95(src) },
+    trimmed: frac(count(withBudget, r => r.src_dropped > 0), withBudget.length),
+    promptTokens: { n: gens.length, p50: median(gens), p95: p95(gens) },
     maxTurns: Math.max(0, ...[...tasks.values()].map(t => t.length)),
   };
 }
@@ -233,7 +236,9 @@ function render() {
     ["Из них история непуста", a => pct(a.histNonEmpty)],
     ["Запись в историю успешна", a => pct(a.remember)],
     ["Фрагментов в контексте, среднее", a => fmt(a.ctxChunks, 2)],
-    ["Токенов контекста P50 / P95 (n)", a => `${fmt(a.ctxTokens.p50)} / ${fmt(a.ctxTokens.p95)} (${a.ctxTokens.n})`],
+    ["Токенов источников после обрезки P50 / P95 (n)", a => `${fmt(a.srcTokens.p50)} / ${fmt(a.srcTokens.p95)} (${a.srcTokens.n})`],
+    ["Генераций с обрезкой источников", a => pct(a.trimmed)],
+    ["Полный вход модели, prompt_tokens P50 / P95 (n)", a => `${fmt(a.promptTokens.p50)} / ${fmt(a.promptTokens.p95)} (${a.promptTokens.n})`],
     ["Максимум ходов в задаче", a => fmt(a.maxTurns)],
     ["Вытеснения, нерелевантная история", a => `<span class="badge">не измерялось</span>`],
   ], vs) + `<p class="note">Все задачи прогона одноходовые, поэтому история при чтении всегда пуста. Вытеснения, долю нерелевантных фрагментов истории и попадание сохранённого состояния в ответ этот прогон не измерял, поэтому они не выводятся. Метрики памяти станут применимы на многоходовых синтетических диалогах с записью зависимостей.</p>`;

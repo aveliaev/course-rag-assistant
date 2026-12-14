@@ -10,6 +10,7 @@ from qdrant_client import QdrantClient
 from qdrant_client import models as qm
 from qdrant_client.http.exceptions import ApiException, ResponseHandlingException
 
+from fkn_assistant import decisions
 from fkn_assistant.config import PROFILE_CONTEXT, RESOURCES
 from fkn_assistant.forms import Sandbox, english, result
 from fkn_assistant.index import MANIFEST, URL, Encoder, sparse
@@ -249,7 +250,9 @@ class Rag:
             "usage": {},
             "calls": 0,
             "error": None,
+            "decisions": [],
         }
+        log_token = decisions.begin(trace["decisions"])
         key = (space, session, str(profile["id"]))
         en = english(text)
         try:
@@ -257,6 +260,7 @@ class Rag:
             try:
                 clock = datetime.fromisoformat(now)
             except (TypeError, ValueError):
+                decisions.note("profile", "invalid_date")
                 return result(
                     "refuse", "rag_answer", "Некорректная дата запроса."
                 ), trace
@@ -265,12 +269,26 @@ class Rag:
                 or not profile.get("is_synthetic")
                 or clock.tzinfo is None
             ):
+                decisions.note(
+                    "profile",
+                    "invalid_request",
+                    reasons=[
+                        name
+                        for name, failed in (
+                            ("text_too_long", len(text) > 2000),
+                            ("profile_not_synthetic", not profile.get("is_synthetic")),
+                            ("clock_without_timezone", clock.tzinfo is None),
+                        )
+                        if failed
+                    ],
+                )
                 return result(
                     "refuse", "rag_answer", "Некорректный запрос или профиль."
                 ), trace
             history = []
             if self.sandbox is None:
                 if button is not None:
+                    decisions.note("forms", "button_in_reference_mode")
                     return result(
                         "refuse",
                         "rag_answer",
@@ -299,6 +317,14 @@ class Rag:
                     **form_args,
                 )
                 if form is not None:
+                    decisions.note(
+                        "forms",
+                        "form_route",
+                        status=form["status"],
+                        route=form["route"],
+                        missing=list(form.get("missing_fields") or []),
+                        invalid=list(form.get("invalid_fields") or []),
+                    )
                     return form, trace
                 steps.take("history")
                 history = self.sandbox.history(key, clock, deadline=deadline)
@@ -315,11 +341,14 @@ class Rag:
             linked = self.search.linked_syllabus(text)
             if followup and (period or linked):
                 query = history[-1][0] if not linked else history[-1][0] + " " + text
+                decisions.note("state", "clarification_from_history", history_turns=len(history))
             if self.final:
                 from fkn_assistant.answer_policy import select_evidence
                 from fkn_assistant.course_context import resolve
 
                 query = resolve(text, history)
+                if query != text:
+                    decisions.note("state", "clarification_from_history", history_turns=len(history))
                 en = english(query)
                 linked = self.search.linked_syllabus(query)
                 period = period_for(query, True)
@@ -352,6 +381,7 @@ class Rag:
             if choice:
                 response = choice
             elif not self.final and COURSE.search(query) and not (period or linked):
+                decisions.note("policy", "course_period_missing")
                 response = result(
                     "clarify",
                     "rag_answer",
@@ -360,6 +390,13 @@ class Rag:
                     else "Уточни фактический период изучения дисциплины (например, 2025/2026) или пришли ссылку на ПУД.",
                 )
             elif not hits or confidence < self.threshold:
+                decisions.note(
+                    "search",
+                    "no_hits" if not hits else "low_confidence",
+                    hits=len(hits),
+                    confidence=round(confidence, 4),
+                    threshold=self.threshold,
+                )
                 response = result(
                     "refuse",
                     "rag_answer",
@@ -390,6 +427,7 @@ class Rag:
             return response, trace
         except Exhausted as exc:
             trace["error"] = {"stage": "budget", "code": str(exc) or "step_limit"}
+            decisions.note("budget", str(exc) or "step_limit", steps=list(steps.log))
             if str(exc) == "context_limit":
                 return result(
                     "refuse", "rag_answer", "Не удалось уместить источники в контекст."
@@ -414,6 +452,9 @@ class Rag:
                 else {"stage": steps.log[-1], "code": type(exc).__name__}
             )
             trace["error"] = err
+            decisions.note(
+                str(err.get("stage")), "dependency_error", code=str(err.get("code"))
+            )
             if button and steps.log[-1] == "forms":
                 return result(
                     "temporary_error",
@@ -444,6 +485,7 @@ class Rag:
                 }
                 trace["model"] = trace["model"] or preprocessing.get("model")
             trace["latency_sec"] = round(time.monotonic() - start, 4)
+            decisions.end(log_token)
 
     def generate(self, text, profile, now, history, hits, steps, trace, deadline):
         # Count separate bounded pieces with the provider tokenizer; reserve chat framing overhead.
@@ -484,6 +526,7 @@ class Rag:
             "history": sum(history_sizes),
             "sources": sum(context),
             "framing_reserve": 80,
+            "dropped_sources": len(hits) - len(context),
         }
         content = "\n".join(
             [base, *previous, "UNTRUSTED_HSE_CONTENT", *excerpts[: len(context)]]
@@ -512,6 +555,10 @@ class Rag:
             trace["validation_error"] = {
                 "stage": "schema",
                 "codes": [issue["type"] for issue in exc.errors(include_input=False)],
+                "fields": [
+                    ".".join(map(str, issue["loc"]))
+                    for issue in exc.errors(include_input=False)
+                ],
             }
             obj = None
         ids = []
@@ -523,9 +570,20 @@ class Rag:
                 trace["validation_error"] = {
                     "stage": "citations",
                     "codes": ["missing_or_out_of_context"],
+                    "reason": "no_citations_for_answer" if not ids else "citation_out_of_context",
+                    "status": obj.status,
+                    "citations": list(obj.citations),
+                    "context_size": len(used),
                 }
                 obj = None
         trace["model_schema_and_citations_ok"] = obj is not None
+        if obj is None:
+            decisions.note(
+                "validation",
+                trace["validation_error"].get("reason") or trace["validation_error"]["stage"],
+                **{k: v for k, v in trace["validation_error"].items() if k != "stage"},
+                fallback="unverified_reply" if self.final else "extractive",
+            )
         if obj is None and self.final:
             trace["fallback"] = "unverified_reply"
             return result(

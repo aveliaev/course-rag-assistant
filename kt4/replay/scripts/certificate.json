@@ -1,0 +1,12 @@
+{
+  "source_case": "certificate_language",
+  "task_id": "replay-certificate",
+  "student": "demo-student-001",
+  "variant": "final",
+  "now": "2026-10-27T10:00:00+03:00",
+  "turns": [
+    {"text": "Оформи бумажную справку об обучении для работодателя."},
+    {"text": "На английском."},
+    {"button": "confirm"}
+  ]
+}

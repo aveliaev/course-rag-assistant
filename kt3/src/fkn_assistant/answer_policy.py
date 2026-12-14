@@ -3,6 +3,7 @@
 import re
 
 from fkn_assistant.course_context import CHOICE, TRACK, decide, suitable
+from fkn_assistant.decisions import note
 from fkn_assistant.forms import result
 from fkn_assistant.ranking import expand, is_course, stems, title_terms
 
@@ -14,6 +15,7 @@ def select_evidence(query, period, linked, hits, en):
     if not is_course(query):
         return [h for h in hits if h["doc_kind"] != "syllabus"], None
     if TRACK.search(query) and not CHOICE.search(query):
+        note("policy", "track_course_without_choice")
         return [], decide(query, period, None, hits, en)
     focus = stems(query + " " + expand(query))
     candidates = [
@@ -25,6 +27,12 @@ def select_evidence(query, period, linked, hits, en):
     ]
     if not candidates:
         if TRACK.search(query) or re.search("формул|grading|весит", query, re.I):
+            note(
+                "policy",
+                "no_matching_syllabus",
+                period=period or "",
+                syllabi_in_hits=sum(h["doc_kind"] == "syllabus" for h in hits),
+            )
             return [], result(
                 "clarify",
                 "rag_answer",
@@ -41,6 +49,12 @@ def select_evidence(query, period, linked, hits, en):
         for h in candidates
     )
     if ambiguous or not chosen.get("academic_year"):
+        note(
+            "policy",
+            "ambiguous_syllabus" if ambiguous else "syllabus_without_year",
+            candidates=[h["doc_id"] for h in candidates][:5],
+            chosen=chosen["doc_id"],
+        )
         return [], result(
             "clarify",
             "rag_answer",
