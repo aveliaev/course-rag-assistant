@@ -12,14 +12,17 @@ class Stream(GigaChat):
     lock = threading.Lock()
 
     def __init__(self, *args, on_first_token, **kwargs):
+        """Сохраняет обработчик времени первого фрагмента и инициализирует клиент GigaChat."""
         super().__init__(*args, **kwargs)
         self.on_first_token = on_first_token
 
     def authenticate(self, deadline):
+        """Синхронизирует обновление токена при многопоточном запуске эксперимента."""
         with self.lock:
             super().authenticate(deadline)
 
     def generate(self, messages, options, deadline, *, timeout):
+        """Собирает поток в Completion и сообщает время первого содержательного фрагмента."""
         self.authenticate(deadline)
         start = time.monotonic()
         parts = []

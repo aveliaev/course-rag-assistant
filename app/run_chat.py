@@ -13,6 +13,10 @@ BUNDLE = "ru.hse.student.prototype.gigachat"
 
 
 def main():
+    """Собирает клиент для одного запущенного iPhone и держит сервер до выхода.
+
+    Ключ GigaChat получает только сервер. В симулятор передаётся независимый
+    токен локального API, действующий до остановки процесса."""
     key = os.environ.pop("GIGACHAT_CREDENTIALS", None)
     if not key and not (ROOT / ".env").is_file():
         sys.exit("Задай GIGACHAT_CREDENTIALS в окружении или в .env в корне проекта.")

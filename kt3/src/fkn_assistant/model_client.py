@@ -29,16 +29,19 @@ class Completion:
 
 class ApiError(Exception):
     def __init__(self, stage: str, code: str | int, request_id: str | None = None):
+        """Сохраняет этап, код ошибки и идентификатор запроса без содержимого диалога."""
         super().__init__(f"{stage}: {code}")
         self.details = {"stage": stage, "code": code, "request_id": request_id}
 
 
 class Deadline:
     def __init__(self, seconds: float, *, clock=time.monotonic):
+        """Фиксирует общий срок выполнения в секундах по монотонным часам."""
         self.clock = clock
         self.end = clock() + seconds
 
     def remaining(self, stage: str, cap: float) -> float:
+        """Ограничивает тайм-аут этапа остатком бюджета. При исчерпании вызывает ApiError."""
         remaining = min(cap, self.end - self.clock())
         if remaining <= 0:
             raise ApiError(stage, "deadline_exceeded")
@@ -53,10 +56,14 @@ class Generator(Protocol):
         deadline: Deadline,
         *,
         timeout: float,
-    ) -> Completion: ...
+    ) -> Completion:
+        """Возвращает результат генерации с учётом общего срока и отдельного тайм-аута вызова."""
+        ...
 
 
 class ModelClient(Generator, Protocol):
     def count_tokens(
         self, model: str, pieces: list[str], deadline: Deadline
-    ) -> list[int]: ...
+    ) -> list[int]:
+        """Возвращает число токенов для каждого фрагмента в порядке передачи модели."""
+        ...

@@ -6,10 +6,12 @@ from fkn_assistant.config import BASE, REPO, RESOURCES
 from fkn_assistant.evaluation.dataset import snapshot
 from fkn_assistant.evaluation.probe import allowed
 from fkn_assistant.providers.gigachat import GigaChat
-from fkn_assistant.rag import Rag, Search
+from fkn_assistant.rag import Rag
+from fkn_assistant.retrieval.search import Search
 
 
 def main():
+    """Сравнивает варианты поиска на одинаковой истории с заранее разрешёнными уточнениями."""
     search = Search(REPO)
     client = GigaChat(REPO / ".env", RESOURCES / "russian_trusted_root_ca_pem.crt")
     profiles = {x["id"]: x for x in json.loads(snapshot(REPO, "students.json"))}

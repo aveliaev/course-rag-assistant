@@ -1,15 +1,16 @@
 import unittest
 from datetime import datetime
 
-from fkn_assistant.answer_policy import select_evidence
-from fkn_assistant.eligibility import can_apply
-from fkn_assistant.forms import extract
+from fkn_assistant.applications.eligibility import can_apply
+from fkn_assistant.applications.forms import extract
 from fkn_assistant.rag_answer import RagAnswer, normalize_reply
-from fkn_assistant.ranking import rerank
+from fkn_assistant.retrieval.answer_policy import select_evidence
+from fkn_assistant.retrieval.ranking import rerank
 
 
 class CandidateTests(unittest.TestCase):
     def test_personal(self):
+        """Проверяет право действующего студента запрашивать документ для себя."""
         profile = {"status": "studying"}
         for text in [
             "за мою подругу",
@@ -24,6 +25,7 @@ class CandidateTests(unittest.TestCase):
         self.assertFalse(can_apply({"status": "leave"}, "для визы"))
 
     def test_language(self):
+        """Проверяет извлечение указанного языка справки до валидации полей."""
         self.assertEqual(
             extract("enrollment_certificate", "на немецком", datetime.now())[
                 "language"
@@ -32,6 +34,9 @@ class CandidateTests(unittest.TestCase):
         )
 
     def test_normalize(self):
+        """Проверяет нормализацию частичного ответа и отсутствующих ссылок при отказе или
+        уточнении.
+        """
         for key in ("refuse", "clarify"):
             obj = RagAnswer.from_response(
                 normalize_reply('{"status":"' + key + '","answer":"OK"}')
@@ -45,6 +50,9 @@ class CandidateTests(unittest.TestCase):
         )
 
     def test_syllabus(self):
+        """Проверяет выбор программы по названию, отклонение чужого года и уточнение
+        неоднозначности.
+        """
         h = dict(
             doc_id="a",
             doc_kind="syllabus",

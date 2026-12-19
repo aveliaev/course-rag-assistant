@@ -11,6 +11,9 @@ ROOT = Path(__file__).parent
 
 
 def load(folder):
+    """Индексирует 1800 измерений по выборке, вопросу, повтору и варианту и проверяет
+    уникальность.
+    """
     with gzip.open(folder / "metrics.jsonl.gz", "rt") as f:
         rows = list(map(json.loads, f))
     index = {(x["split"], x["id"], x["repeat"], x["variant"]): x for x in rows}
@@ -19,6 +22,7 @@ def load(folder):
 
 
 def compare(pairs, field):
+    """Считает парные изменения метрики, группируя повторы одного вопроса при оценке разброса."""
     changes = defaultdict(list)
     gains = losses = 0
     for a, b in pairs:
@@ -45,6 +49,7 @@ def compare(pairs, field):
 
 
 def diagnostics(rows):
+    """Сводит диагностические показатели по переданному набору наблюдений."""
     return dict(
         wrong_clarify=sum(r["outcome"] == "clarify" and not r["valid"] for r in rows),
         unused_top5=sum(
@@ -57,6 +62,7 @@ def diagnostics(rows):
 
 
 def main():
+    """Сравнивает архивную и текущую выгрузки КТ4 на совпадающих ключах измерений."""
     archive = ROOT / "archive/v1/evidence"
     current = ROOT / "evidence"
     old = load(archive)

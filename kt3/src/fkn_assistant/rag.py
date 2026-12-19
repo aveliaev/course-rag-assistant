@@ -1,19 +1,14 @@
-import csv
 import json
-import re
 import time
 from datetime import datetime
 
 import psycopg
 from pydantic import ValidationError
-from qdrant_client import QdrantClient
-from qdrant_client import models as qm
 from qdrant_client.http.exceptions import ApiException, ResponseHandlingException
 
 from fkn_assistant import decisions
+from fkn_assistant.applications.forms import Sandbox, english
 from fkn_assistant.config import PROFILE_CONTEXT, RESOURCES
-from fkn_assistant.forms import Sandbox, english, result
-from fkn_assistant.index import MANIFEST, URL, Encoder, sparse
 from fkn_assistant.model_client import (
     ApiError,
     Deadline,
@@ -22,6 +17,8 @@ from fkn_assistant.model_client import (
 )
 from fkn_assistant.providers.gigachat import MODEL
 from fkn_assistant.rag_answer import RagAnswer
+from fkn_assistant.responses import result
+from fkn_assistant.retrieval.search import COURSE, period_for
 
 FINAL_PROMPT = (RESOURCES / "grounded_prompt.txt").read_text()
 PROMPT = (RESOURCES / "rag_prompt.txt").read_text()
@@ -32,166 +29,6 @@ OPTIONS: GenerationOptions = {
     "stream": False,
     "function_call": "none",
 }
-PERIOD = re.compile(r"\b(20\d\d)\s*[/–-]\s*(20\d\d|\d{2})\b")
-COURSE = re.compile(
-    r"пуд|формул[аеуы].{0,22}оцен|(?:оценк|балл|аттестаци).{0,45}[«\"]|из чего складывается|grading|syllabus|final grade|assessment.{0,35}course",
-    re.I,
-)
-
-
-def period_for(text, followup=False):
-    match = PERIOD.search(text)
-    if not followup and not re.search(
-        r"изучал|изучала|проходил|проходила|повторно изучаю|я учусь|я изучаю|мой период|период изучения|took|studied|studying|enrolled in",
-        text,
-        re.I,
-    ):
-        return None
-    if match and int(match[2][-2:]) == (int(match[1]) + 1) % 100:
-        return f"{match[1]}/{int(match[1]) + 1}"
-    return None
-
-
-def eq(key, value):
-    return qm.FieldCondition(key=key, match=qm.MatchValue(value=value))
-
-
-class Search:
-    def __init__(self, repo):
-        self.index = json.loads(MANIFEST.read_text())
-        self.encoder = Encoder()
-        self.client = QdrantClient(url=URL, timeout=3)
-        if (
-            self.client.count(self.index["collection"], exact=True).count
-            != self.index["chunks"]
-        ):
-            raise ValueError("Индекс не соответствует manifest")
-        with (repo / "tmp_dataset/programs/programs.csv").open() as f:
-            self.programs = list(csv.DictReader(f))
-
-        with (repo / "tmp_dataset/registry.csv").open() as f:
-            self.syllabus_urls = {
-                r["source_url"].rstrip("/"): (r["doc_id"], r["academic_year"])
-                for r in csv.DictReader(f)
-                if r["doc_kind"] == "syllabus" and r["source_url"]
-            }
-
-    def linked_syllabus(self, text):
-        links = re.findall(r"https?://[^\s<>]+", text)
-        resolved = {
-            self.syllabus_urls[url.rstrip("/.,;)")]
-            for url in links
-            if url.rstrip("/.,;)") in self.syllabus_urls
-        }
-        return next(iter(resolved)) if len(resolved) == 1 else None
-
-    def filters(self, question, profile, period, *, discovery=False):
-        programs = [
-            r["program_id"]
-            for r in self.programs
-            if r["name"].casefold() == profile["educational_program"].casefold()
-            and r["campus"] == profile["campus"]
-            and profile["level"] in r["level"]
-        ]
-        scopes = [
-            qm.Filter(
-                must=[
-                    eq("scope", "university"),
-                    qm.IsEmptyCondition(is_empty=qm.PayloadField(key="program_ids")),
-                ]
-            )
-        ]
-        if len(programs) == 1:
-            scopes.append(eq("program_ids", programs[0]))
-        current = qm.Filter(
-            must=[eq("is_current", "true")], must_not=[eq("doc_kind", "syllabus")]
-        )
-        versions = [current]
-        linked = self.linked_syllabus(question)
-        if linked:
-            versions.append(
-                qm.Filter(
-                    must=[eq("doc_id", linked[0]), eq("academic_year", linked[1])]
-                )
-            )
-        elif period:
-            versions.append(
-                qm.Filter(
-                    must=[eq("doc_kind", "syllabus"), eq("academic_year", period)]
-                )
-            )
-        elif discovery:
-            # Candidates for clarification only. Never feed undated syllabi to generation.
-            versions.append(eq("doc_kind", "syllabus"))
-        levels = {
-            "Бакалавриат": "Бакалавриат/специалитет",
-            "Магистратура": "Магистратура",
-        }
-        allowed_levels = [eq("level", "")]
-        if profile["level"] in levels:
-            allowed_levels.append(eq("level", levels[profile["level"]]))
-        return qm.Filter(
-            must=[
-                qm.Filter(should=scopes),
-                qm.Filter(should=versions),
-                qm.Filter(should=allowed_levels),
-                qm.Filter(
-                    should=[
-                        eq("intake_year", ""),
-                        eq("intake_year", str(profile["admission_year"])),
-                    ]
-                ),
-            ]
-        )
-
-    def retrieve(self, question, profile, period, deadline=None):
-        condition = self.filters(question, profile, period)
-        return self._rank(question, condition, deadline)
-
-    def discover(self, question, profile, period, diagnostics):
-        """Offline experiment only. Does not authorize an answer for any year."""
-        condition = self.filters(question, profile, period, discovery=True)
-        return self._rank(question, condition, None, diagnostics)
-
-    def _rank(self, question, condition, deadline, diagnostics=None):
-        dense = self.encoder.encode(["query: " + question])[0].tolist()
-        both = [
-            qm.Prefetch(using="dense", query=dense, limit=20, filter=condition),
-            qm.Prefetch(
-                using="bm25", query=sparse(question), limit=20, filter=condition
-            ),
-        ]
-        if diagnostics is not None:
-            for part in both:
-                points = self.client.query_points(
-                    self.index["collection"],
-                    using=part.using,
-                    query=part.query,
-                    query_filter=condition,
-                    limit=20,
-                    with_payload=["doc_id"],
-                ).points
-                diagnostics[part.using] = [p.payload["doc_id"] for p in points]
-        client = self.client
-        if deadline is not None:
-            timeout = deadline.remaining("search", 3)
-            if timeout < 3:
-                client = QdrantClient(url=URL, timeout=timeout)
-        try:
-            found = client.query_points(
-                self.index["collection"],
-                prefetch=both,
-                query=qm.FusionQuery(fusion=qm.Fusion.RRF),
-                limit=20,
-                with_payload=True,
-                timeout=3 if client is self.client else None,
-            )
-        finally:
-            if client is not self.client:
-                client.close()
-        if deadline is not None:
-            deadline.remaining("search", 3)
-        return [dict(item.payload, score=item.score) for item in found.points]
 
 
 class Exhausted(Exception):
@@ -200,10 +37,12 @@ class Exhausted(Exception):
 
 class Steps:
     def __init__(self, limit):
+        """Создаёт пустой журнал с максимальным числом шагов на один ход."""
         self.limit = limit
         self.log = []
 
     def take(self, name):
+        """Регистрирует шаг или вызывает Exhausted до выполнения операции сверх лимита."""
         if len(self.log) >= self.limit:
             raise Exhausted
         self.log.append(name)
@@ -221,6 +60,11 @@ class Rag:
         rewrite_query=False,
         final=False,
     ):
+        """Связывает поиск и модель с режимом ответа и хранилищем заявок.
+
+        Справочный режим исключает операции с заявками. Переформулировка допустима только в
+        этом режиме.
+        """
         if rewrite_query and not reference_only:
             raise ValueError("Query rewriting requires reference mode")
         self.search = search
@@ -234,6 +78,15 @@ class Rag:
     def turn(
         self, space, session, profile, text, now, button=None, limit=None, fail=None
     ):
+        """Обрабатывает вопрос или нажатие и возвращает пару из ответа и внутренней трассировки.
+
+        История и заявки изолированы по пространству, сессии и владельцу. Время now
+        передаётся в ISO 8601 с часовым поясом. Событие button приходит только из проверенной
+        карточки.
+
+        Трассировка содержит внутренний контекст. Клиенту передают только разрешённые поля
+        ответа.
+        """
         start = time.monotonic()
         deadline = Deadline(15)
         default_limit = 6
@@ -297,7 +150,7 @@ class Rag:
             else:
                 form_args = {}
                 if self.planning and not button and text.strip():
-                    from fkn_assistant.planner import interpret
+                    from fkn_assistant.applications.planner import interpret
 
                     steps.take("plan")
                     trace["plan"] = {"calls": 0}
@@ -343,8 +196,8 @@ class Rag:
                 query = history[-1][0] if not linked else history[-1][0] + " " + text
                 decisions.note("state", "clarification_from_history", history_turns=len(history))
             if self.final:
-                from fkn_assistant.answer_policy import select_evidence
-                from fkn_assistant.course_context import resolve
+                from fkn_assistant.retrieval.answer_policy import select_evidence
+                from fkn_assistant.retrieval.course_context import resolve
 
                 query = resolve(text, history)
                 if query != text:
@@ -354,7 +207,7 @@ class Rag:
                 period = period_for(query, True)
             retrieval_query = query
             if self.rewrite_query:
-                from fkn_assistant.rewrite import rewrite
+                from fkn_assistant.retrieval.rewrite import rewrite
 
                 steps.take("rewrite")
                 trace["rewrite"] = {}
@@ -489,6 +342,11 @@ class Rag:
 
     def generate(self, text, profile, now, history, hits, steps, trace, deadline):
         # Count separate bounded pieces with the provider tokenizer; reserve chat framing overhead.
+        """Подбирает историю и источники под лимит токенов и проверяет ссылки из ответа модели.
+
+        В Final при неподтверждённых ссылках возвращает отказ. Внутренние данные проверки
+        записывает в trace.
+        """
         base = json.dumps(
             {
                 "question": text,

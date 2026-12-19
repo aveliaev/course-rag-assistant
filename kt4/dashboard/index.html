@@ -98,17 +98,26 @@ const DIMS = {
 };
 const state = {};
 
+/** Форматирует число с заданной точностью, заменяя отсутствующее значение прочерком. */
 const fmt = (x, d = 0) => x == null || Number.isNaN(x) ? "—" :
   x.toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d });
+/** Сохраняет числитель и знаменатель вместе с долей для проверки размера выборки. */
 const frac = (num, den) => ({ num, den, share: den ? num / den : null });
+/** Показывает количество наблюдений рядом с процентом или отмечает пустую выборку. */
 const pct = f => f.den ? `${f.num}/${f.den} (${fmt(100 * f.share, 1)}%)` : "н/п (0/0)";
+/** Выбирает 95-й процентиль по ближайшему рангу, не меняя исходный массив. */
 const p95 = v => { v = [...v].sort((a, b) => a - b); return v.length ? v[Math.ceil(0.95 * v.length) - 1] : null; };
+/** Возвращает медиану чисел или null для пустого набора. */
 const median = v => { v = [...v].sort((a, b) => a - b); const n = v.length; if (!n) return null;
   return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
+/** Вычисляет среднее для непустой выборки. */
 const mean = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+/** Подсчитывает строки, удовлетворяющие переданному условию. */
 const count = (rows, f) => rows.reduce((a, r) => a + (f(r) ? 1 : 0), 0);
+/** Суммирует значение выбранного показателя по строкам. */
 const sum = (rows, f) => rows.reduce((a, r) => a + f(r), 0);
 
+/** Вычисляет метрики для одного среза с отдельными знаменателями по этапам. */
 function aggregate(rows) {
   const n = rows.length, e2e = rows.map(r => r.e2e), ttft = rows.filter(r => r.ttft != null).map(r => r.ttft);
   const gen = rows.filter(r => r.gen_ms != null).map(r => r.gen_ms);
@@ -148,6 +157,7 @@ function aggregate(rows) {
   };
 }
 
+/** Создаёт элементы выбора по измерениям конфигурации и привязывает их к состоянию панели. */
 function buildFilters() {
   const form = document.getElementById("filters");
   for (const key of C.filters) {
@@ -168,15 +178,19 @@ function buildFilters() {
   });
 }
 
+/** Оставляет измерения, совпадающие со всеми выбранными фильтрами. */
 const selected = () => ROWS.filter(r => C.filters.every(k => state[k].has(DIMS[k].get(r))));
+/** Возвращает подпись варианта с его цветовой меткой. */
 const who = v => `<span class="who"><span class="swatch" style="background:${COLOR[v]}"></span>${v}</span>`;
 
+/** Формирует HTML-таблицу для вариантов, присутствующих в выбранном срезе. */
 function table(head, lines, vs) {
   return `<table><thead><tr><th>${head}</th>${vs.map(v => `<th>${who(v)}</th>`).join("")}</tr></thead><tbody>` +
     lines.map(([label, f]) => `<tr><td>${label}</td>${vs.map(v => `<td>${f(AGG[v])}</td>`).join("")}</tr>`).join("") + "</tbody></table>";
 }
 
 let AGG = {};
+/** Пересчитывает выбранный срез и обновляет таблицы, стоимость и гистограммы. */
 function render() {
   const rows = selected();
   const vs = VARIANTS.filter(v => rows.some(r => r.variant === v));
@@ -250,6 +264,7 @@ function render() {
   bars("stepsHist", vs, v => AGG[v].stepsTask.values, x => x, b => `${b} шагов`, "шагов на задачу", b => String(b));
 }
 
+/** Рисует SVG-гистограмму с общими границами интервалов для сравниваемых вариантов. */
 function bars(id, vs, values, bin, label, axis, tick) {
   const el = document.getElementById(id);
   if (!vs.length) { el.innerHTML = ""; return; }
@@ -259,6 +274,7 @@ function bars(id, vs, values, bin, label, axis, tick) {
   for (let b = lo; b <= hi; b++) bins.push(b);
   const W = 520, H = 200, L = 40, B = 34, T = 8, max = Math.max(1, ...vs.flatMap(v => [...counts[v].values()]));
   const step = (W - L - 8) / bins.length, bw = Math.max(2, (step - 4 - 2 * (vs.length - 1)) / vs.length);
+  /** Переводит частоту в координату столбца относительно нижнего края диаграммы. */
   const y = c => T + (H - T - B) * (1 - c / max);
   let svg = "";
   for (const g of [0, 0.5, 1]) { const yy = y(max * g); svg += `<line x1="${L}" x2="${W - 8}" y1="${yy}" y2="${yy}" stroke="var(--grid)"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end">${fmt(max * g)}</text>`; }

@@ -5,14 +5,15 @@ import json
 from pathlib import Path
 
 from fkn_assistant.config import REPO, RESOURCES
-from fkn_assistant.course_search import CourseSearch
-from fkn_assistant.evaluation.dataset import snapshot
 from fkn_assistant.providers.gigachat import GigaChat
 from fkn_assistant.rag import Rag
-from fkn_assistant.retrieval_config import calibration
+from fkn_assistant.retrieval.course_search import CourseSearch
+from fkn_assistant.retrieval.retrieval_config import calibration
+from fkn_assistant.snapshot import snapshot
 
 
 def main():
+    """Выполняет один ход Final с выбранным профилем и печатает ответ, шаги и время обработки."""
     parser = argparse.ArgumentParser(
         description="Вопрос к B0 или действие с карточкой песочницы."
     )

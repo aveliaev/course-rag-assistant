@@ -3,6 +3,7 @@ from math import sqrt
 
 
 def proportion(metric):
+    """Форматирует долю успешных проверок в отчёте RAG."""
     n = metric["total"]
     if not n:
         return "н/п"
@@ -11,6 +12,7 @@ def proportion(metric):
 
 
 def wilson(passed, n):
+    """Вычисляет границы интервала Уилсона для наблюдаемой доли успехов."""
     if not n:
         return "н/п"
     p = passed / n
@@ -22,6 +24,7 @@ def wilson(passed, n):
 
 
 def render(run, grade_path):
+    """Собирает Markdown-отчёт по выдаче поиска, ответам и результатам действий."""
     from fkn_assistant.evaluation.report import human_review
 
     s = json.loads((run / "summary.json").read_text())

@@ -9,6 +9,7 @@ import numpy as np
 
 
 def read_run(path):
+    """Читает параметры и результаты прогонов, сохраняя связь вопроса с номером повтора."""
     settings = json.loads((path / "run.json").read_text())["settings"]
     expected = {
         (cid, rep)
@@ -28,6 +29,7 @@ def read_run(path):
 
 
 def costs(rows):
+    """Агрегирует расходы вариантов по данным вызовов модели."""
     latencies = sorted(row["latency_sec"] for row in rows)
     tokens = sum(row["usage"].get("total_tokens", 0) for row in rows)
     calls = sum(row["trace"]["calls"] for row in rows)
@@ -41,6 +43,7 @@ def costs(rows):
 
 
 def compare_rewrite(left_path, right_path, case_ids=None):
+    """Попарно сопоставляет исходный и переформулированный запрос для каждого повтора."""
     left, a = read_run(left_path)
     right, b = read_run(right_path)
     if {left["variant"], right["variant"]} != {"rag-b0-reference", "rag-b1-rewrite"}:

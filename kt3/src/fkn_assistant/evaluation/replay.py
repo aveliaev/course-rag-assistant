@@ -40,12 +40,14 @@ FORMAT = "fkn-replay/1"
 SECRET_KEYS = {"confirmation", "token", "authorization", "password", "secret", "credentials", "api_key"}
 CODE_FILES = (
     "rag.py",
-    "answer_policy.py",
-    "course_context.py",
-    "forms.py",
+    "responses.py",
+    "retrieval/search.py",
+    "retrieval/answer_policy.py",
+    "retrieval/course_context.py",
+    "applications/forms.py",
     "rag_answer.py",
     "decisions.py",
-    "ranking.py",
+    "retrieval/ranking.py",
     "resources/grounded_prompt.txt",
     "resources/rag_prompt.txt",
 )
@@ -69,10 +71,12 @@ class NetworkBlocked(RuntimeError):
 
 
 def sha(data):
+    """Возвращает контрольную сумму строки UTF-8 или уже закодированных байтов."""
     return sha256(data if isinstance(data, bytes) else data.encode()).hexdigest()
 
 
 def canonical(value):
+    """Сериализует данные в компактный JSON с устойчивым порядком ключей."""
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
@@ -80,6 +84,7 @@ class Redactor:
     """Replace secrets and profile values by stable markers."""
 
     def __init__(self, profile=None):
+        """Создаёт таблицу замен для строковых значений синтетического профиля."""
         self.profile = {
             str(v): f"<profile:{k}>"
             for k, v in (profile or {}).items()
@@ -87,6 +92,7 @@ class Redactor:
         }
 
     def __call__(self, value, key=None):
+        """Рекурсивно заменяет секреты и известные значения профиля стабильными метками."""
         if isinstance(value, str):
             if value.startswith("<redacted:") or value.startswith("<profile:"):
                 return value
@@ -124,6 +130,7 @@ def to_json(value):
 
 
 def from_json(value):
+    """Восстанавливает даты и Completion из записи и отклоняет неизвестные типы объектов."""
     if isinstance(value, list):
         return [from_json(v) for v in value]
     if isinstance(value, dict):
@@ -140,11 +147,13 @@ def from_json(value):
 
 
 def arg_hashes(args, kwargs, redact):
+    """Вычисляет раздельные отпечатки очищенных позиционных и именованных аргументов."""
     norm = lambda v: sha(canonical(redact(to_json(v))))  # noqa: E731
     return [norm(a) for a in args], {k: norm(v) for k, v in sorted(kwargs.items())}
 
 
 def exception_record(exc):
+    """Сохраняет тип исключения, структурированные детали и ограниченный по длине текст."""
     details = getattr(exc, "details", None)
     return {
         "type": type(exc).__name__,
@@ -155,6 +164,7 @@ def exception_record(exc):
 
 
 def restore_exception(rec):
+    """Восстанавливает исключение из поддерживаемого набора при повторе вызова."""
     kind, message = rec["type"], rec["message"]
     if kind == "ApiError":
         d = rec["details"] or {}
@@ -187,11 +197,15 @@ class Tape:
     """
 
     def __init__(self, redact):
+        """Создаёт журнал вызовов и два режима очистки ответов от секретов и полей профиля."""
         self.calls = []
         self.redact = redact
         self.secrets_only = Redactor()
 
     def result(self, dep, value):
+        """Сериализует результат зависимости и дополнительно скрывает данные владельца для
+        заявок.
+        """
         return (self.redact if dep == "sandbox" else self.secrets_only)(to_json(value))
 
 
@@ -199,14 +213,17 @@ class Recorder:
     """Pass calls through to a real dependency and keep their results."""
 
     def __init__(self, name, obj, tape):
+        """Подключает реальную зависимость к общему журналу вызовов."""
         self._name, self._obj, self._tape = name, obj, tape
 
     def __getattr__(self, method):
+        """Возвращает обёртку для записи обращения к методу реальной зависимости."""
         target = getattr(self._obj, method)
         if not callable(target):
             raise AttributeError(f"replay records calls only, not {self._name}.{method}")
 
         def call(*args, **kwargs):
+            """Записывает отпечатки аргументов и фактический результат или исключение вызова."""
             entry = {"dep": self._name, "method": method}
             entry["args"], entry["kwargs"] = arg_hashes(args, kwargs, self._tape.redact)
             try:
@@ -226,13 +243,18 @@ class Player:
     """Answer calls from the record in order; refuse anything else."""
 
     def __init__(self, name, cursor):
+        """Привязывает имитатор зависимости к общей позиции в записи."""
         self._name, self._cursor = name, cursor
 
     def __getattr__(self, method):
+        """Возвращает воспроизводимый метод вместо обращения к внешнему сервису."""
         if method.startswith("__"):
             raise AttributeError(method)
 
         def call(*args, **kwargs):
+            """Проверяет метод и аргументы, затем возвращает копию результата или повторяет
+            исключение.
+            """
             index, entry = self._cursor.next(self._name, method)
             got_args, got_kwargs = arg_hashes(args, kwargs, self._cursor.redact)
             for i, (want, got) in enumerate(zip(entry["args"], got_args)):
@@ -256,9 +278,11 @@ class Player:
 
 class Cursor:
     def __init__(self, calls, redact):
+        """Инициализирует последовательное чтение вызовов с теми же правилами очистки."""
         self.calls, self.pos, self.redact = calls, 0, redact
 
     def next(self, dep, method):
+        """Проверяет имя зависимости и порядок вызовов перед переходом к следующему шагу."""
         if self.pos >= len(self.calls):
             raise ReplayMismatch(f"step {self.pos}: unexpected extra call {dep}.{method}")
         entry = self.calls[self.pos]
@@ -275,6 +299,7 @@ def offline():
     """Block sockets, DNS and PostgreSQL for the duration of a replay."""
 
     def blocked(*args, **kwargs):
+        """Останавливает автономную проверку при попытке открыть сетевое соединение."""
         raise NetworkBlocked("network and database access are disabled during replay")
 
     patched = [
@@ -300,6 +325,7 @@ def offline():
 
 
 def summarize(answer, trace, redact):
+    """Извлекает очищенные признаки ответа и решения этапов для сравнения при повторе."""
     return redact(
         to_json(
             {
@@ -316,6 +342,7 @@ def summarize(answer, trace, redact):
 
 
 def code_versions():
+    """Фиксирует отпечатки исходных файлов и промптов, влияющих на ход диалога."""
     return {name: sha((PACKAGE_DIR / name).read_bytes()) for name in CODE_FILES if (PACKAGE_DIR / name).exists()}
 
 
@@ -330,6 +357,7 @@ def attach(app, tape):
 
 
 def record_turn(app, tape, space, session, profile, text, now, button=None, trace_id=None):
+    """Выполняет реальный ход и возвращает ответ, трассировку и относящиеся к ходу вызовы."""
     start = len(tape.calls)
     answer, trace = app.turn(space, session, profile, text, now, button)
     turn = {
@@ -342,6 +370,7 @@ def record_turn(app, tape, space, session, profile, text, now, button=None, trac
 
 
 def make_record(config, profile, turns, profile_ref=None):
+    """Связывает ходы, версию кода и профиль в запись с контрольной суммой."""
     body = {
         "format": FORMAT,
         "recorded_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -356,6 +385,7 @@ def make_record(config, profile, turns, profile_ref=None):
 
 
 def write_record(path, record):
+    """Сохраняет запись с ограниченным доступом и восстанавливает прежнюю маску прав."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     old = os.umask(0o077)
@@ -367,6 +397,7 @@ def write_record(path, record):
 
 
 def load_record(path):
+    """Проверяет формат и контрольную сумму файла до воспроизведения."""
     try:
         record = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -381,6 +412,7 @@ def load_record(path):
 
 
 def resolve_profile(record, profiles=None):
+    """Загружает встроенный или указанный по ссылке профиль и проверяет его версию."""
     p = record["profile"]
     if "inline" in p:
         return from_json(p["inline"])
@@ -396,6 +428,7 @@ def resolve_profile(record, profiles=None):
 
 
 def build_player_app(record, cursor):
+    """Создаёт приложение с записанными ответами поиска, модели и хранилища."""
     from fkn_assistant.rag import Rag
 
     cfg = record["config"]
@@ -456,6 +489,7 @@ def replay(record, trace_id=None, profiles=None):
 
 
 def find(directory, trace_id):
+    """Ищет запись диалога по идентификатору трассировки в каталоге."""
     for path in sorted(Path(directory).glob("*.json")):
         try:
             record = load_record(path)
@@ -470,15 +504,17 @@ def record_script(out, script, repo=None):
     """Record a synthetic dialogue with the real search, GigaChat and PostgreSQL."""
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
 
     from fkn_assistant.config import REPO, RESOURCES
-    from fkn_assistant.course_search import CourseSearch
     from fkn_assistant.evaluation.dataset import snapshot
     from fkn_assistant.evaluation.observation import Observed, traced_turn
     from fkn_assistant.providers.gigachat import GigaChat
     from fkn_assistant.rag import Rag
-    from fkn_assistant.retrieval_config import calibration
+    from fkn_assistant.retrieval.course_search import CourseSearch
+    from fkn_assistant.retrieval.retrieval_config import calibration
 
     repo = repo or REPO
     spec = json.loads(Path(script).read_text(encoding="utf-8"))
@@ -544,6 +580,7 @@ def record_script(out, script, repo=None):
 
 
 def main(argv=None):
+    """Разбирает команды записи, поиска и автономной проверки диалогов."""
     parser = argparse.ArgumentParser(description="Record and replay turns without network.")
     sub = parser.add_subparsers(dest="command", required=True)
     c = sub.add_parser("check", help="replay a record offline and compare with the recorded run")

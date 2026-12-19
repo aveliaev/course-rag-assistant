@@ -12,11 +12,13 @@ root = Path(__file__).parent / "evidence"
 
 
 def rows(name):
+    """Последовательно читает записи сжатой JSONL-выгрузки из каталога результатов."""
     with gzip.open(root / (name + ".jsonl.gz"), "rt") as f:
         yield from map(json.loads, f)
 
 
 def main():
+    """Независимо сверяет число измерений, связи спанов и сводные показатели КТ4."""
     d = json.loads((root / "summary.json").read_text())
     meta = json.loads((root / "manifest.json").read_text())
     assert d["run_id"] == meta["run_id"]
@@ -74,13 +76,13 @@ def main():
             )
             assert sum(r["tokens"] for r in part) == stats["tokens"]
             for k in ("e2e", "ttft", "steps"):
-                vals = sorted(r[k] for r in part if r[k] != None)
+                vals = sorted(r[k] for r in part if r[k] is not None)
                 assert (
                     statistics.median(vals) == stats[k]["median"]
                     and vals[math.ceil(0.95 * len(vals)) - 1] == stats[k]["p95"]
                 )
             for k in ("valid", "hit5", "hit20", "cited", "rr", "actions"):
-                vals = [r[k] for r in part if r[k] != None]
+                vals = [r[k] for r in part if r[k] is not None]
                 assert len(vals) == stats[k]["n"] and math.isclose(
                     sum(vals), stats[k]["total"]
                 )

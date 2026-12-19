@@ -9,9 +9,9 @@ from pathlib import Path
 import psycopg
 
 from fkn_assistant.evaluation import replay as rp
-from fkn_assistant.forms import result
 from fkn_assistant.model_client import ApiError, Completion
 from fkn_assistant.rag import Rag
+from fkn_assistant.responses import result
 
 PROFILE = {
     "id": "demo-student-001",
@@ -28,6 +28,7 @@ PROFILE = {
 
 
 def hit(i, kind="page", title="Академический отпуск", score=0.9, year=None):
+    """Строит фрагмент документа с устойчивой меткой для тестов воспроизведения."""
     return {
         "citation_id": f"doc{i}:1",
         "doc_id": f"doc{i}",
@@ -45,12 +46,15 @@ def hit(i, kind="page", title="Академический отпуск", score=0
 
 class FakeSearch:
     def __init__(self, hits=None, fail=False):
+        """Выбирает тестовые фрагменты и режим имитации сбоя поиска."""
         self.hits, self.fail = hits or [hit(1), hit(2)], fail
 
     def linked_syllabus(self, text):
+        """Имитирует отсутствие прямой ссылки на дисциплину."""
         return None
 
     def retrieve(self, question, profile, period, deadline=None):
+        """Возвращает копии фрагментов или воспроизводит ошибку поискового сервиса."""
         if self.fail:
             raise ApiError("search", "search_unavailable")
         return [dict(h) for h in self.hits]
@@ -58,12 +62,15 @@ class FakeSearch:
 
 class FakeClient:
     def __init__(self, reply):
+        """Запоминает ответ для последующей имитации модели."""
         self.reply = reply
 
     def count_tokens(self, model, pieces, deadline):
+        """Оценивает размеры частей запроса по длине строк."""
         return [max(1, len(p) // 4) for p in pieces]
 
     def generate(self, messages, options, deadline, *, timeout):
+        """Создаёт результат генерации с фиксированным расходом токенов."""
         return Completion(
             text=json.dumps(self.reply, ensure_ascii=False),
             model="GigaChat-fixture",
@@ -77,9 +84,11 @@ class FakeSandbox:
     """In-memory state store with a submission counter."""
 
     def __init__(self):
+        """Создаёт пустое хранилище истории и счётчик отправок."""
         self.pairs, self.submissions = {}, 0
 
     def handle(self, key, profile, now, text, button=None, schedule_down=False, fail_submit=False, deadline=None, **kw):
+        """Имитирует подготовку справки и увеличивает счётчик при подтверждении."""
         if button and button.get("action") == "confirm":
             self.submissions += 1
             return result("submitted", "enrollment_certificate", "Заявка отправлена.", application_id="APP-1")
@@ -96,9 +105,11 @@ class FakeSandbox:
         return None
 
     def history(self, key, clock, deadline=None):
+        """Возвращает копию сохранённых реплик выбранной сессии."""
         return list(self.pairs.get(key, []))
 
     def remember(self, key, clock, question, answer, deadline=None):
+        """Добавляет вопрос и ответ в тестовую историю по ключу сессии."""
         self.pairs.setdefault(key, []).append((question, answer))
 
 
@@ -106,6 +117,7 @@ ANSWER = {"status": "answer", "answer": "Подай заявление в уче
 
 
 def record(search, client, sandbox, steps, variant="final", profile=PROFILE, space="space-1"):
+    """Записывает последовательность тестовых ходов с указанными зависимостями."""
     app = Rag(search, client, sandbox=sandbox, threshold=0.5, final=variant == "final")
     tape = rp.Tape(rp.Redactor(profile))
     rp.attach(app, tape)
@@ -122,11 +134,13 @@ def record(search, client, sandbox, steps, variant="final", profile=PROFILE, spa
 
 class ReplayTests(unittest.TestCase):
     def check(self, rec):
+        """Сопоставляет автономный повтор с исходной записью."""
         report = rp.replay(rec)
         self.assertEqual(len(report["turns"]), len(rec["turns"]))
         return report
 
     def test_answer_with_source(self):
+        """Проверяет воспроизведение ответа с подтверждённым источником."""
         rec = record(FakeSearch(), FakeClient(ANSWER), FakeSandbox(), [("Как оформить академический отпуск?", None)])
         out = rec["turns"][0]["output"]
         self.assertEqual(out["answer"]["status"], "answer")
@@ -137,6 +151,7 @@ class ReplayTests(unittest.TestCase):
                          ["handle", "history", "linked_syllabus", "linked_syllabus", "retrieve", "count_tokens", "generate", "remember"])
 
     def test_tool_failure(self):
+        """Проверяет повтор зарегистрированной ошибки зависимости."""
         rec = record(FakeSearch(fail=True), FakeClient(ANSWER), FakeSandbox(), [("Как оформить академический отпуск?", None)])
         out = rec["turns"][0]["output"]
         self.assertEqual(out["answer"]["status"], "refuse")
@@ -146,6 +161,7 @@ class ReplayTests(unittest.TestCase):
         self.check(rec)
 
     def test_clarification_and_continuation(self):
+        """Проверяет сохранение контекста при повторе вопроса и уточнения."""
         hits = [hit(1, "syllabus", "Машинное обучение 2", year="2026/2027")]
         rec = record(
             FakeSearch(hits), FakeClient(ANSWER), FakeSandbox(),
@@ -162,6 +178,7 @@ class ReplayTests(unittest.TestCase):
         self.check(rec)
 
     def test_form_confirmation_is_not_sent_again(self):
+        """Проверяет, что повтор подтверждения не вызывает реальную отправку."""
         sandbox = FakeSandbox()
         rec = record(FakeSearch(), FakeClient(ANSWER), sandbox, [("Нужна справка об обучении", None), ("", "confirm")])
         self.assertEqual(sandbox.submissions, 1)
@@ -175,6 +192,7 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(report["turns"][1]["state_calls_replayed_without_db"], 1)
 
     def test_replay_by_trace_id_and_file(self):
+        """Проверяет поиск сохранённого диалога и повтор до выбранной трассировки."""
         rec = record(FakeSearch(), FakeClient(ANSWER), FakeSandbox(), [("Нужна справка об обучении", None), ("", "confirm")])
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "task.json"
@@ -185,6 +203,7 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(rp.main(["check", str(path), "--trace-id", trace_id]), 0)
 
     def test_corrupted_record(self):
+        """Отклоняет запись с повреждённой контрольной суммой."""
         rec = record(FakeSearch(), FakeClient(ANSWER), FakeSandbox(), [("Как оформить академический отпуск?", None)])
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "task.json"
@@ -195,12 +214,14 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(rp.main(["check", str(path)]), 1)
 
     def test_changed_argument_stops_with_step(self):
+        """Проверяет указание шага при несовпадении аргумента вызова."""
         rec = record(FakeSearch(), FakeClient(ANSWER), FakeSandbox(), [("Как оформить академический отпуск?", None)])
         rec["turns"][0]["input"]["text"] = "Как оформить перевод?"
         with self.assertRaisesRegex(rp.ReplayMismatch, r"step 0: sandbox.handle argument #3 differs"):
             rp.replay(rec)
 
     def test_changed_order_stops_with_step(self):
+        """Проверяет остановку на первом нарушении порядка вызовов."""
         rec = record(FakeSearch(), FakeClient(ANSWER), FakeSandbox(), [("Как оформить академический отпуск?", None)])
         calls = rec["turns"][0]["calls"]
         calls[0], calls[1] = calls[1], calls[0]
@@ -208,6 +229,7 @@ class ReplayTests(unittest.TestCase):
             rp.replay(rec)
 
     def test_network_is_blocked_during_replay(self):
+        """Проверяет, что автономный повтор блокирует подключения к сети и PostgreSQL."""
         with rp.offline():
             with self.assertRaises(rp.NetworkBlocked):
                 socket.create_connection(("127.0.0.1", 15432), timeout=0.1)
@@ -220,7 +242,10 @@ class PostgresReplayTests(unittest.TestCase):
     """The real sandbox store: replay must not touch PostgreSQL or add an application."""
 
     def setUp(self):
-        from fkn_assistant.forms import Sandbox
+        """Открывает учебное хранилище или пропускает интеграционный тест при недоступности
+        базы.
+        """
+        from fkn_assistant.applications.forms import Sandbox
 
         try:
             self.sandbox = Sandbox()
@@ -228,6 +253,7 @@ class PostgresReplayTests(unittest.TestCase):
             self.skipTest("PostgreSQL from kt3/infra/compose.yaml is not running")
 
     def test_certificate_dialogue_with_confirmation(self):
+        """Проверяет повтор заказа справки без второй записи в PostgreSQL."""
         import uuid
 
         profile = {
@@ -264,6 +290,7 @@ class PostgresReplayTests(unittest.TestCase):
 
 class TraceReasonTests(unittest.TestCase):
     def test_citation_validator_reason_is_recorded(self):
+        """Проверяет наличие причины отклонения ссылки в журнале решений."""
         reply = {"status": "answer", "answer": "Обратись к декану.", "citations": []}
         rec = record(FakeSearch(), FakeClient(reply), FakeSandbox(), [("Куда пожаловаться на преподавателя?", None)])
         out = rec["turns"][0]["output"]
@@ -272,9 +299,12 @@ class TraceReasonTests(unittest.TestCase):
         self.assertEqual(out["decisions"][-1]["rule"], "no_citations_for_answer")
 
     def test_turn_span_wraps_only_the_app(self):
+        """Проверяет, что корневой спан ограничен выполнением приложения."""
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
 
         from fkn_assistant.evaluation.observation import Observed, traced_turn
 

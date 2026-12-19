@@ -5,11 +5,11 @@ import time
 import uuid
 from datetime import datetime
 
+from fkn_assistant.applications.forms import RULES, Sandbox
+from fkn_assistant.applications.planner import OPTIONS, PROMPT, interpret
 from fkn_assistant.config import BASE, REPO, RESOURCES
 from fkn_assistant.evaluation.dataset import digest, snapshot
-from fkn_assistant.forms import RULES, Sandbox
 from fkn_assistant.model_client import Deadline
-from fkn_assistant.planner import OPTIONS, PROMPT, interpret
 from fkn_assistant.providers.gigachat import GigaChat
 
 P, C, R = "temp_pass", "enrollment_certificate", "rag_answer"
@@ -66,6 +66,7 @@ cases = {
 
 
 def jobs():
+    """Формирует пары заданий для сравнения правил и модельного разбора одной заявки."""
     for x in map(json.loads, snapshot(REPO, "dev_148.jsonl").splitlines()):
         if "synthetic_sandbox" in x["tags"]:
             g = x["expected"]
@@ -89,6 +90,7 @@ def jobs():
 
 
 def main():
+    """Выполняет замеры этапа заполнения форм без нажатия кнопок подтверждения."""
     profiles = {x["id"]: x for x in json.loads(snapshot(REPO, "students.json"))}
     client = GigaChat(REPO / ".env", RESOURCES / "russian_trusted_root_ca_pem.crt")
     sandbox = Sandbox()

@@ -13,19 +13,23 @@ from fkn_assistant.evaluation.dataset import digest
 
 
 def first_token(ms):
+    """Записывает задержку до первого фрагмента ответа в текущий спан в миллисекундах."""
     trace.get_current_span().set_attribute("ttft_ms", ms)
 
 
 def _names(values):
+    """Возвращает имена полей в устойчивом порядке без значений из профиля."""
     return sorted(str(k) for k in (values or {}))
 
 
 class Observed:
     def __init__(self, obj, tracer):
+        """Связывает наблюдаемую зависимость с трассировщиком эксперимента."""
         self.tracer = tracer
         self.obj = obj
 
     def __getattr__(self, key):
+        """Передаёт доступ к зависимости и оборачивает вызовы её методов в спаны."""
         fn = getattr(self.obj, key)
         if key not in (
             "handle",
@@ -39,6 +43,7 @@ class Observed:
             return fn
 
         def call(*args, **kwargs):
+            """Измеряет вызов зависимости и записывает разрешённые атрибуты без текста диалога."""
             name = "search" if key in ("retrieve", "_rank") else key
             with self.tracer.start_as_current_span(
                 name, record_exception=False
@@ -142,6 +147,7 @@ def traced_turn(app, tracer, attributes):
     original = app.turn
 
     def turn(*args, **kwargs):
+        """Открывает корневой спан на время работы приложения и дополняет его данными ответа."""
         with tracer.start_as_current_span("turn", attributes=attributes()) as span:
             answer, trace_row = original(*args, **kwargs)
             span.set_attributes(turn_attributes(answer, trace_row))

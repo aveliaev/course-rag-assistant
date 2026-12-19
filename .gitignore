@@ -1,1 +1,17 @@
+# Local credentials
 .env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Xcode and macOS
+.DS_Store
+DerivedData/
+xcuserdata/
+*.xcuserstate

@@ -34,11 +34,16 @@ MANIFEST = CACHE / "index.json"
 
 
 def checksum(path):
+    """Вычисляет SHA-256 файла потоком, не загружая документ целиком в память."""
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def artifact(name):
+    """Возвращает проверенный файл модели из кэша или загружает его из закреплённой ревизии.
+
+    При несовпадении SHA-256 прерывает подготовку индекса до использования файла.
+    """
     directory = CACHE / "e5"
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / name
@@ -66,6 +71,7 @@ def artifact(name):
 
 
 def tokenizer():
+    """Загружает токенизатор модели и настраивает длину входа для пакетного кодирования."""
     tok = Tokenizer.from_file(str(artifact("tokenizer.json")))
     tok.no_padding()
     tok.no_truncation()
@@ -74,6 +80,7 @@ def tokenizer():
 
 class Encoder:
     def __init__(self):
+        """Подготавливает локальную сессию ONNX и токенизатор для эмбеддингов E5."""
         self.tok = tokenizer()
         self.tok.enable_truncation(max_length=512)
         self.tok.enable_padding(pad_id=1, pad_token="<pad>")
@@ -87,6 +94,7 @@ class Encoder:
         )
 
     def encode(self, texts):
+        """Возвращает по одной нормированной строке float32 на текст с учётом маски заполнения."""
         items = self.tok.encode_batch(texts)
         ids = np.asarray([i.ids for i in items], dtype=np.int64)
         mask = np.asarray([i.attention_mask for i in items], dtype=np.int64)
@@ -101,10 +109,12 @@ class Encoder:
 
 
 def terms(text):
+    """Извлекает слова и числа, приводя регистр и варианты написания «ё» к общей форме."""
     return re.findall(r"[а-яёa-z0-9_]+", text.lower().replace("ё", "е"))
 
 
 def sparse(text, average=None):
+    """Строит разреженный вектор Qdrant. Для документа учитывает среднюю длину корпуса."""
     counts = Counter(zlib.crc32(term.encode()) for term in terms(text))
     indices = sorted(counts)
     if average is None:
@@ -117,6 +127,7 @@ def sparse(text, average=None):
 
 
 def sections(path, row):
+    """Извлекает из файла реестра пары из обозначения раздела и его текста."""
     title = row["short_title"] or row["title"]
     if path.suffix == ".md":
         heading, body = title, []
@@ -176,6 +187,7 @@ def sections(path, row):
 
 
 def windows(tok, text):
+    """Делит текст на перекрывающиеся окна по смещениям токенов, сохраняя исходные символы."""
     text = " ".join(text.split())
     if not text:
         return
@@ -188,6 +200,11 @@ def windows(tok, text):
 
 
 def corpus_db(repo):
+    """Проверяет документы реестра и сохраняет фрагменты в локальной SQLite для повторного
+    использования.
+
+    Возвращает соединение, идентификатор версии корпуса и контрольную сумму реестра.
+    """
     corpus = repo / "tmp_dataset"
     registry = corpus / "registry.csv"
     release = hashlib.sha256(
@@ -254,6 +271,7 @@ def corpus_db(repo):
 
 
 def build(repo):
+    """Индексирует фрагменты в Qdrant и публикует манифест после проверки полноты коллекции."""
     db, release, registry_hash = corpus_db(repo)
     name = f"kt3_b0_{release}"
     total, average = db.execute("select count(*),avg(length) from chunk").fetchone()
@@ -332,6 +350,7 @@ def build(repo):
 
 
 def main():
+    """Выбирает корень корпуса и блокирует параллельную сборку индекса на время работы."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", type=Path, default=REPO)
     args = parser.parse_args()

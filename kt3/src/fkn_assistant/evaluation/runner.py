@@ -34,6 +34,7 @@ RAG_VARIANTS = ("rag-b0", "rag-b1", "search-only", "rag-b0-reference", "rag-b1-r
 
 
 def messages_for(case, profile, prompt):
+    """Собирает сообщения для модели из шаблона, вопроса и разрешённых данных профиля."""
     user_input = {
         "question": case["input"],
         "now": case["now"],
@@ -47,6 +48,7 @@ def messages_for(case, profile, prompt):
 
 
 def parse_answer(raw):
+    """Разбирает ответ модели и проверяет ожидаемую структуру JSON."""
     try:
         value = json.loads(raw)
     except (TypeError, ValueError):
@@ -84,6 +86,7 @@ def parse_answer(raw):
 
 
 def evaluate(raw, expected, profile):
+    """Сопоставляет ответ и заполненные поля с эталоном и формирует флаги проверок."""
     answer = parse_answer(raw)
     form = expected.get("request_type") in FORM_CONTEXT
     gold_fields = expected.get("request_fields") or {}
@@ -132,17 +135,20 @@ def evaluate(raw, expected, profile):
 
 
 def percentile(times, p):
+    """Возвращает элемент упорядоченных времён по методу ближайшего ранга."""
     if not times:
         return None
     return round(sorted(times)[math.ceil(len(times) * p) - 1], 3)
 
 
 def metric(rows, field):
+    """Подсчитывает успешные и применимые наблюдения выбранного показателя."""
     values = [row["checks"][field] for row in rows if row["checks"][field] is not None]
     return {"passed": sum(values), "total": len(values)}
 
 
 def summarize(path, rows, planned, active_sec, manual_count, *, pricing):
+    """Сводит выполненные попытки, затраты и время в итоговую статистику прогона."""
     success = [row for row in rows if row.get("error") is None]
     times = [row["latency_sec"] for row in rows]
     token_keys = ("prompt_tokens", "completion_tokens", "total_tokens")
@@ -226,6 +232,7 @@ def summarize(path, rows, planned, active_sec, manual_count, *, pricing):
         summary["fallback_count"] = sum(bool(r["trace"].get("fallback")) for r in rows)
 
         def over_budget(usage, max_input, max_output):
+            """Проверяет лимиты входа и выхода с учётом предварительно закэшированных токенов."""
             return (usage.get("prompt_tokens") or 0) + (
                 usage.get("precached_prompt_tokens") or 0
             ) > max_input or (usage.get("completion_tokens") or 0) > max_output
@@ -244,6 +251,7 @@ def summarize(path, rows, planned, active_sec, manual_count, *, pricing):
 
 
 def run(args):
+    """Проверяет конфигурацию эксперимента и подготавливает задания выбранного режима."""
     data = snapshot(args.repo, "dev_148.jsonl")
     profiles_raw = snapshot(args.repo, "students.json")
     cases = [json.loads(line) for line in data.splitlines() if line.strip()]
@@ -254,11 +262,12 @@ def run(args):
         if args.variant != "rag-b0":
             raise SystemExit("Этот набор предназначен для rag-b0.")
         args.output.mkdir(parents=True, exist_ok=True)
-        from fkn_assistant.rag import Rag, Search
+        from fkn_assistant.rag import Rag
+        from fkn_assistant.retrieval.search import Search
 
         if args.dataset == "dialogues":
+            from fkn_assistant.applications.forms import RULES
             from fkn_assistant.evaluation.dialogues import scenarios
-            from fkn_assistant.forms import RULES
 
             result = scenarios(Rag(None, None), profiles["demo-student-001"])
             write_json(args.output / "dialogues.json", result)
@@ -275,7 +284,7 @@ def run(args):
                         name: digest((BASE / name).read_bytes())
                         for name in (
                             "src/fkn_assistant/evaluation/dialogues.py",
-                            "src/fkn_assistant/forms.py",
+                            "src/fkn_assistant/applications/forms.py",
                             "src/fkn_assistant/resources/form_rules.json",
                             "src/fkn_assistant/rag.py",
                             "infra/compose.yaml",
@@ -351,15 +360,19 @@ def run(args):
         elif args.variant == "rag-b0-reference":
             settings.update(rules=None, max_steps=4, history_enabled=False)
         elif args.variant == "rag-b1-rewrite":
-            from fkn_assistant import rewrite
+            from fkn_assistant.retrieval import rewrite
 
             settings.update(rules=None, max_steps=5, history_enabled=False,
                             rewrite_prompt=rewrite.PROMPT, rewrite_request_options=rewrite.OPTIONS,
                             rewrite_timeout=rewrite.TIMEOUT, rewrite_max_chars=rewrite.MAX_CHARS)
         elif args.variant == "rag-b1":
-            from fkn_assistant.planner import (
+            from fkn_assistant.applications.planner import (
                 INPUT_LIMIT,
+            )
+            from fkn_assistant.applications.planner import (
                 OPTIONS as PLAN_OPTIONS,
+            )
+            from fkn_assistant.applications.planner import (
                 PROMPT as PLAN_PROMPT,
             )
 
@@ -379,6 +392,7 @@ def run(args):
 
 
 def execute(args, jobs, profiles, review, settings):
+    """Выполняет запланированные попытки и сохраняет результаты по мере готовности."""
     output = args.output
     metadata = output / "run.json"
     if metadata.exists():
@@ -416,12 +430,13 @@ def execute(args, jobs, profiles, review, settings):
     )
     rag = None
     if pending and args.variant in RAG_VARIANTS:
-        from fkn_assistant.rag import Rag, Search
+        from fkn_assistant.rag import Rag
+        from fkn_assistant.retrieval.search import Search
 
         search = Search(args.repo)
         threshold = settings["retrieval_calibration"]["threshold"]
         if args.variant == "search-only":
-            from fkn_assistant.search_only import SearchOnly
+            from fkn_assistant.evaluation.search_only import SearchOnly
 
             rag = SearchOnly(search, threshold)
         else:
@@ -554,6 +569,7 @@ def execute(args, jobs, profiles, review, settings):
 
 
 def main(argv=None):
+    """Разбирает параметры командной строки и запускает выбранный эксперимент."""
     parser = argparse.ArgumentParser(description="КТ3 — сравнение конфигураций на dev.")
     parser.add_argument(
         "--variant",

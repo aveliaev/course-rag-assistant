@@ -15,6 +15,7 @@ FILES = ("reviewer-a.jsonl", "reviewer-b.jsonl", "final.jsonl")
 
 
 def packet():
+    """Собирает пакет для независимой разметки и фиксирует разделение примеров до проверки."""
     with (
         zipfile.ZipFile(
             BASE / "evidence/b0-reference-kt3/human-review-packet.zip"
@@ -49,6 +50,7 @@ def packet():
 
 
 def scores(a, b):
+    """Сопоставляет две бинарные разметки одинакового набора ID и строит матрицу ошибок."""
     if not a or set(a) != set(b):
         raise ValueError("Нужны одинаковые непустые группы ID")
     labels = ("fail", "pass")
@@ -59,6 +61,7 @@ def scores(a, b):
     n = len(a)
 
     def ratio(x, y):
+        """Вычисляет долю с отдельной обработкой пустого знаменателя."""
         return x / y if y else None
 
     acc = (tp + tn) / n
@@ -78,6 +81,7 @@ def scores(a, b):
 
 
 def load(path, kind):
+    """Читает оценки из JSONL и проверяет набор полей и допустимые значения."""
     rows = list(map(json.loads, Path(path).read_text().splitlines()))
     out = {}
     for r in rows:
@@ -97,6 +101,7 @@ def load(path, kind):
 
 
 def evaluate(mode, first, second):
+    """Сравнивает разметки по выбранному режиму согласования или валидации."""
     with zipfile.ZipFile(OUT / "review-v2.zip") as z:
         split = json.loads(z.read("split.json"))
         common = {json.loads(s)["case_id"] for s in z.read(FILES[0]).splitlines()}
@@ -116,6 +121,7 @@ def evaluate(mode, first, second):
 
 
 def grouped(path):
+    """Группирует ручные оценки по свойствам заданий из зафиксированной выборки."""
     from collections import Counter
     from fkn_assistant.config import REPO
     from fkn_assistant.evaluation.dataset import FORM_CONTEXT, snapshot

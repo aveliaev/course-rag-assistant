@@ -15,19 +15,21 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from fkn_assistant.config import BASE, PACKAGE, REPO, RESOURCES
-from fkn_assistant.course_search import CourseSearch
 from fkn_assistant.evaluation.dataset import digest, snapshot, write_json
 from fkn_assistant.evaluation.observation import Observed, first_token, traced_turn
 from fkn_assistant.evaluation.rag_eval import attempt
 from fkn_assistant.providers.gigachat import ApiError
 from fkn_assistant.providers.streaming import Stream
-from fkn_assistant.rag import FINAL_PROMPT, OPTIONS, PROMPT, Rag, Search
-from fkn_assistant.retrieval_config import calibration
+from fkn_assistant.rag import FINAL_PROMPT, OPTIONS, PROMPT, Rag
+from fkn_assistant.retrieval.course_search import CourseSearch
+from fkn_assistant.retrieval.retrieval_config import calibration
+from fkn_assistant.retrieval.search import Search
 
 local = threading.local()
 
 
 def init(search, client):
+    """Готовит две версии приложения и экспорт трассировок для текущего рабочего потока."""
     provider = TracerProvider()
     local.export = InMemorySpanExporter()
     provider.add_span_processor(SimpleSpanProcessor(local.export))
@@ -51,6 +53,7 @@ def init(search, client):
 
 
 def run_one(job):
+    """Выполняет задание выбранного варианта и связывает результат с трассировкой хода."""
     path, mode, case, profile, i, run_id, split = job
     if path.exists():
         return
@@ -78,6 +81,7 @@ def run_one(job):
 
 
 def main():
+    """Создаёт или продолжает парный прогон КТ4 с проверкой набора данных и настроек."""
     parser = argparse.ArgumentParser()
     parser.add_argument("out", type=Path)
     parser.add_argument("--holdout", type=Path)

@@ -5,14 +5,15 @@ import uuid
 from pathlib import Path
 
 from fkn_assistant.config import REPO
-from fkn_assistant.course_search import CourseSearch
 from fkn_assistant.evaluation.dataset import snapshot
 from fkn_assistant.evaluation.dialogues import scenarios
 from fkn_assistant.rag import Rag
-from fkn_assistant.retrieval_config import calibration
+from fkn_assistant.retrieval.course_search import CourseSearch
+from fkn_assistant.retrieval.retrieval_config import calibration
 
 
 def check():
+    """Проверяет переходы диалога на индексе Qdrant с отдельным пространством учебных заявок."""
     profiles = {p["id"]: p for p in json.loads(snapshot(REPO, "students.json"))}
     cases = {
         x["id"]: x

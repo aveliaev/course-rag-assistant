@@ -37,17 +37,20 @@ CREATE INDEX idx_messages_chat ON messages(conversation_id,id);
 '''
 
 def hash_password(password):
+    """Возвращает параметры scrypt, случайную соль и хеш тестового пароля в одной строке."""
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode(),salt=salt,n=16384,r=8,p=1)
     return '$'.join(['scrypt','16384','8','1',salt.hex(),digest.hex()])
 
 def verify_password(password,encoded):
+    """Проверяет тестовый пароль по соли и параметрам из сохранённой строки."""
     algorithm,n,r,p,salt,digest = encoded.split('$')
     assert algorithm == 'scrypt'
     actual = hashlib.scrypt(password.encode(),salt=bytes.fromhex(salt),n=int(n),r=int(r),p=int(p))
     return secrets.compare_digest(actual.hex(),digest)
 
 def generate():
+    """Создаёт учебную базу и выгрузки синтетических профилей. Существующую базу не перезаписывает."""
     if DB.exists():
         raise SystemExit('Database already exists. Choose another output path to preserve it.')
     con = sqlite3.connect(DB)
