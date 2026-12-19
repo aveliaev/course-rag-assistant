@@ -13,6 +13,12 @@ from fkn_assistant.retrieval.search import Search, eq
 
 
 class CourseSearch(Search):
+    def related_regulations(self, original, hint, profile, period, deadline):
+        """Перефразировка расширяет только текст поиска. Область действия задаёт исходный вопрос."""
+        scope = self.filters(original, profile, period)
+        condition = qm.Filter(must=[scope, eq("doc_kind", "regulation")])
+        return self._rank(hint, condition, deadline)
+
     def retrieve(self, question, profile, period, deadline=None):
         """Расширяет запрос, ранжирует кандидатов и ищет раздел аттестации внутри подходящей
         программы.

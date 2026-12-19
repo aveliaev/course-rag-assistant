@@ -69,9 +69,19 @@ def source_link(value):
     return None
 
 
-_MARKERS = r"S[1-5](?:\s*[,;]\s*S[1-5])*"
+_SEPARATOR = r"\s*(?:[,;]|и|and)\s*"
+_MARKERS = rf"S[1-5](?:{_SEPARATOR}S[1-5])*"
+_BRACKETED = rf"\[\s*{_MARKERS}\s*\]"
+_SOURCE = r"(?:источники?|sources?)"
+_REFERENCE = rf"\s*(?:(?:пп?\.|см\.|{_SOURCE})\s*:?\s*)?{_MARKERS}\s*"
 _INLINE_CITATION = re.compile(
-    rf"[ \t]*(?:\[(?:{_MARKERS})\]|\((?:(?:пп?\.|источник)\s*)?{_MARKERS}\))"
+    rf"[ \t]*(?:\[{_REFERENCE}\]|\({_REFERENCE}\)|【{_REFERENCE}】)", re.I
+)
+# Обособленная подпись в конце ответа может содержать метки без скобок.
+_SOURCE_LINE = re.compile(
+    rf"(?:^|(?<=[.!?])\s+|\n+){_SOURCE}\s*:\s*"
+    rf"(?:{_MARKERS}|{_BRACKETED}(?:{_SEPARATOR}{_BRACKETED})*)\.?\s*$",
+    re.I,
 )
 
 
@@ -80,10 +90,11 @@ def _display_text(text, labels):
 
     def remove_verified(match):
         """Сохраняет упоминания, отсутствующие в проверенном списке ссылок."""
-        referenced = set(re.findall(r"S[1-5]", match[0]))
+        referenced = set(re.findall(r"S[1-5]", match[0].upper()))
         return "" if referenced <= labels else match[0]
 
-    return _INLINE_CITATION.sub(remove_verified, text).strip() or text
+    body = _SOURCE_LINE.sub(remove_verified, text)
+    return _INLINE_CITATION.sub(remove_verified, body).strip() or text
 
 
 def mobile_reply(answer, trace):
@@ -155,7 +166,16 @@ class MobileGateway:
             self.agenda, self._answer, chooser=None if tools_only else rag.client
         )
 
-    def _answer(self, session, text, now, button=None, target_route=None, budget=None):
+    def _answer(
+        self,
+        session,
+        text,
+        now,
+        button=None,
+        target_route=None,
+        budget=None,
+        search_hint=None,
+    ):
         """Сохраняет правила Final для цитат, версий карточек и подтверждения кнопкой."""
         if target_route == DOCUMENTS and self.rag.search is None:
             return {
@@ -173,6 +193,7 @@ class MobileGateway:
             target_route=target_route,
             budget=budget,
             detailed_sources=target_route == DOCUMENTS,
+            search_hint=search_hint,
         )
         reply = mobile_reply(answer, trace)
         if button:
