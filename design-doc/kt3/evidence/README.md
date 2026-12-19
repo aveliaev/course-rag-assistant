@@ -5,10 +5,10 @@
 Из корня проекта можно восстановить папки прогонов и пересчитать отчёт:
 
 ~~~sh
-mkdir -p kt3/runs/from-archive
-tar -xzf kt3/evidence/b0-run.tar.gz -C kt3/runs/from-archive
-kt3/.venv/bin/fkn-report kt3/runs/from-archive/dev
-kt3/.venv/bin/fkn-report kt3/runs/from-archive/dev --review
+mkdir -p design-doc/kt3/runs/from-archive
+tar -xzf design-doc/kt3/evidence/b0-run.tar.gz -C design-doc/kt3/runs/from-archive
+design-doc/kt3/.venv/bin/fkn-report design-doc/kt3/runs/from-archive/dev
+design-doc/kt3/.venv/bin/fkn-report design-doc/kt3/runs/from-archive/dev --review
 ~~~
 
 В составе архива есть сценарии, оба smoke-прогона и точная копия скрипта запуска, использованного для замера. Документы и данные для воспроизведения определены хешами в dev/run.json. В пакет ручной оценки входят вопросы из dev, синтетические профили и выдержки из корпуса.
@@ -26,7 +26,7 @@ kt3/.venv/bin/fkn-report kt3/runs/from-archive/dev --review
 Для отчёта после извлечения архива:
 
 ~~~sh
-kt3/.venv/bin/fkn-report kt3/runs/from-archive/dev --grades kt3/evidence/b0-grades-codex.jsonl
+design-doc/kt3/.venv/bin/fkn-report design-doc/kt3/runs/from-archive/dev --grades design-doc/kt3/evidence/b0-grades-codex.jsonl
 ~~~
 
 Человеческая сверка выполняется отдельно. Два участника сохраняют первичные оценки 10 отмеченных кейсов, затем считают согласие и фиксируют результаты. В итоговые метки входят решения по всем 50 ответам после разбора расхождений.
@@ -36,8 +36,8 @@ kt3/.venv/bin/fkn-report kt3/runs/from-archive/dev --grades kt3/evidence/b0-grad
 [`search-only-run.tar.gz`](search-only-run.tar.gz) содержит ответы, метаданные и сводку всех 148 ходов без генерации. [Парный отчёт](../docs/results-search-only.md) сравнивает первый повтор с B0. [B1 smoke](b1-fixture-smoke.json) содержит результат проверки исполнения на фикстуре модели.
 
 ~~~sh
-tar -xzf kt3/evidence/search-only-run.tar.gz -C kt3/runs/from-archive
-kt3/.venv/bin/fkn-report kt3/runs/from-archive/dev --compare kt3/runs/from-archive/search-only
+tar -xzf design-doc/kt3/evidence/search-only-run.tar.gz -C design-doc/kt3/runs/from-archive
+design-doc/kt3/.venv/bin/fkn-report design-doc/kt3/runs/from-archive/dev --compare design-doc/kt3/runs/from-archive/search-only
 ~~~
 
 ## Симуляция двойной оценки

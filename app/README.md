@@ -1,19 +1,21 @@
 # Ворон в HSE App
 
-SwiftUI-приложение для симулятора iPhone отправляет вопросы на локальный сервер. Он использует тот же [Final v2](../kt4/README.md), что и команда `fkn-ask`. Поиск работает через Qdrant и multilingual-e5-base, генерация через GigaChat-3-Ultra. Ответ может содержать проверенные ссылки ВШЭ, уточнение или отказ.
+SwiftUI-приложение для симулятора iPhone отправляет вопросы на локальный сервер. Он использует тот же [Final v2](../design-doc/kt4/README.md), что и команда `fkn-ask`. Поиск работает через Qdrant и multilingual-e5-base, генерация через GigaChat-3-Ultra. Ответ может содержать проверенные ссылки ВШЭ, уточнение или отказ.
 
 ## Подготовка
 
-Понадобятся Xcode с симулятором iPhone (iOS 17 или новее), Git, Docker Compose, uv и доступ к модели. Выполняй команды из корня полного клона. Если [окружение и индекс КТ3](../kt3/README.md) уже готовы, запусти контейнеры. При переходе со старой структуры один раз [обнови файл калибровки](../docs/architecture.md#если-индекс-уже-собран-до-реорганизации).
+Понадобятся Xcode с симулятором iPhone (iOS 17 или новее), Git, Docker Compose, uv и доступ к модели. Выполняй команды из корня полного клона. Если [окружение и индекс КТ3](../design-doc/kt3/README.md) уже готовы в `design-doc/kt3/`, достаточно запустить контейнеры.
+
+**При обновлении старого клона** создай окружение заново по командам ниже. Файл `.env` остаётся в корне. Если индекс уже собран, [перенеси локальный кэш](../docs/architecture.md#если-индекс-уже-собран-до-реорганизации).
 
 ~~~sh
 git fetch origin kt-2
-uv venv --python 3.12 kt3/.venv
-uv pip sync --require-hashes --python kt3/.venv/bin/python kt3/infra/requirements-lock.txt
-uv pip install --python kt3/.venv/bin/python --no-deps --editable ./kt3
-docker compose -f kt3/infra/compose.yaml up -d --wait
-kt3/.venv/bin/fkn-index
-cp kt3/infra/retrieval-calibration.json kt3/.cache/retrieval.json
+uv venv --python 3.12 design-doc/kt3/.venv
+uv pip sync --require-hashes --python design-doc/kt3/.venv/bin/python design-doc/kt3/infra/requirements-lock.txt
+uv pip install --python design-doc/kt3/.venv/bin/python --no-deps --editable ./design-doc/kt3
+docker compose -f design-doc/kt3/infra/compose.yaml up -d --wait
+design-doc/kt3/.venv/bin/fkn-index
+cp design-doc/kt3/infra/retrieval-calibration.json design-doc/kt3/.cache/retrieval.json
 ~~~
 
 Задай `GIGACHAT_CREDENTIALS` в окружении сервера или файле `.env` в корне клона. Этот файл исключён из Git. Вопрос, часть истории, данные учебного профиля и фрагменты документов могут передаваться в GigaChat. Используй тестовые данные. Запросы расходуют квоту модели.
@@ -23,7 +25,7 @@ cp kt3/infra/retrieval-calibration.json kt3/.cache/retrieval.json
 Открой один симулятор iPhone в Xcode. Выполни `make ios` из корня проекта и оставь терминал открытым. Для запуска без Make подходит та же команда напрямую из Python.
 
 ~~~sh
-kt3/.venv/bin/python app/run_chat.py
+design-doc/kt3/.venv/bin/python app/run_chat.py
 ~~~
 
 Скрипт запускает сервер на `127.0.0.1:18084`, собирает отдельное приложение `ru.hse.student.prototype.gigachat` и открывает чат. Симулятор получает случайный токен локального API. Ключ Сбера остаётся на Mac. Для остановки сервера нажми Ctrl+C. После перезапуска используй ту же команду, чтобы приложение получило новый токен.

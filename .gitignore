@@ -15,3 +15,6 @@ __pycache__/
 DerivedData/
 xcuserdata/
 *.xcuserstate
+
+# Local draft assembled from the original KT3 revision
+/design-doc/design_doc_kt4.generated.md

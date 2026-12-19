@@ -8,15 +8,15 @@
 
 ~~~sh
 git fetch origin kt-2
-./kt3/run_b0.sh runs/b0-kt3
+./design-doc/kt3/run_b0.sh runs/b0-kt3
 ~~~
 
-Скрипт читает корпус из `tmp_dataset`, а dev-набор и профили из зафиксированного коммита КТ2 `6c56bcb`. Docker поднимает Qdrant на `127.0.0.1:16333` и PostgreSQL на `127.0.0.1:15432`. Первый запуск загружает модель эмбеддингов и собирает индекс на CPU. Это самый долгий этап. Обработка документов и эмбеддингов сохраняет прогресс в `kt3/.cache`.
+Скрипт читает корпус из `tmp_dataset`, а dev-набор и профили из зафиксированного коммита КТ2 `6c56bcb`. Docker поднимает Qdrant на `127.0.0.1:16333` и PostgreSQL на `127.0.0.1:15432`. Первый запуск загружает модель эмбеддингов и собирает индекс на CPU. Это самый долгий этап. Обработка документов и эмбеддингов сохраняет прогресс в `design-doc/kt3/.cache`.
 
 После построения индекса скрипт использует [зафиксированную калибровку](infra/retrieval-calibration.json) с порогом 0,50, запускает тесты, семь диалогов, smoke обоих вариантов и три повтора dev для B0. Прогоны идут последовательно. Повтор той же команды с тем же кодом и конфигурацией продолжает сохранённый прогон. При ответе 429 можно продолжить его после восстановления квоты. Для изменённых настроек укажи новый каталог.
 
 ~~~sh
-kt3/.venv/bin/fkn-ask --question 'Какая шкала оценивания принята в Вышке?'
+design-doc/kt3/.venv/bin/fkn-ask --question 'Какая шкала оценивания принята в Вышке?'
 ~~~
 
 Общий интерфейс `fkn-eval --variant ... --dataset ... --output ...` запускает `rag-b0`, `rag-b1`, `search-only` и `prompt-only`. B0 отвечает через GigaChat по найденному контексту. B1 добавляет модельный разбор намерения и вытаскивает дословные фрагменты полей, значения проверяет код. `search-only` использует тот же индекс и поля формы, для информационного ответа цитирует первый фрагмент. Ему достаточно Docker и построенного индекса, ключ GigaChat требуется B0, B1 и эксперименту с одним промптом. Для собственного запуска можно передать `--repo`, `--env` и `--ca`. Дополнительный эксперимент `prompt-only` описан в [первом отчёте](docs/results.md).
@@ -32,26 +32,26 @@ kt3/.venv/bin/fkn-ask --question 'Какая шкала оценивания п�
 Подготовка `search-only` без доступа к API генерации, из корня после `git fetch origin kt-2`:
 
 ~~~sh
-uv venv --python 3.12 kt3/.venv
-uv pip sync --require-hashes --python kt3/.venv/bin/python kt3/infra/requirements-lock.txt
-uv pip install --python kt3/.venv/bin/python --no-deps --editable ./kt3
-docker compose -f kt3/infra/compose.yaml up -d --wait
-kt3/.venv/bin/fkn-index
-cp kt3/infra/retrieval-calibration.json kt3/.cache/retrieval.json
+uv venv --python 3.12 design-doc/kt3/.venv
+uv pip sync --require-hashes --python design-doc/kt3/.venv/bin/python design-doc/kt3/infra/requirements-lock.txt
+uv pip install --python design-doc/kt3/.venv/bin/python --no-deps --editable ./design-doc/kt3
+docker compose -f design-doc/kt3/infra/compose.yaml up -d --wait
+design-doc/kt3/.venv/bin/fkn-index
+cp design-doc/kt3/infra/retrieval-calibration.json design-doc/kt3/.cache/retrieval.json
 ~~~
 
 Из корня репозитория после построения индекса:
 
 ~~~sh
-kt3/.venv/bin/fkn-eval --variant search-only --dataset dev --repeats 1 --output kt3/runs/search-only
-kt3/.venv/bin/fkn-eval --variant rag-b1 --dataset dev --repeats 3 --output kt3/runs/b1
-kt3/.venv/bin/fkn-report kt3/runs/b0-kt3/dev --compare kt3/runs/b1
+design-doc/kt3/.venv/bin/fkn-eval --variant search-only --dataset dev --repeats 1 --output design-doc/kt3/runs/search-only
+design-doc/kt3/.venv/bin/fkn-eval --variant rag-b1 --dataset dev --repeats 3 --output design-doc/kt3/runs/b1
+design-doc/kt3/.venv/bin/fkn-report design-doc/kt3/runs/b0-kt3/dev --compare design-doc/kt3/runs/b1
 ~~~
 
 Для проверки проводки B1 через CLI с фикстурой модели и настоящими локальными хранилищами:
 
 ~~~sh
-kt3/.venv/bin/python kt3/tests/run_b1_fixture.py --output kt3/runs/b1-fixture-smoke
+design-doc/kt3/.venv/bin/python design-doc/kt3/tests/run_b1_fixture.py --output design-doc/kt3/runs/b1-fixture-smoke
 ~~~
 
 Парный отчёт берёт только первый повтор, сверяет хэши dev, профилей и индекса, сообщает изменения автоматических метрик. Для обоих вариантов используйте один снимок поиска и те же калибровку и параметры модели ответа. В отчёте B1 отдельно сохраняется промпт разбора намерения. Проверка с поставщиком-фикстурой подтверждает сценарий исполнения, оценка качества требует живого GigaChat.
@@ -63,11 +63,11 @@ kt3/.venv/bin/python kt3/tests/run_b1_fixture.py --output kt3/runs/b1-fixture-sm
 Команды запуска из корня репозитория после подготовки Qdrant, dev-набора и доступа к GigaChat. Для сравнения с §8.3 используется калибровка из его архива, порог 0,50. Комплект содержит синтетические запросы и профили.
 
 ~~~sh
-export PYTHONPATH=kt3/src
-tar -xOzf kt3/evidence/b0-reference-kt3/evidence.tar.gz calibration.json > kt3/.cache/retrieval.json
-kt3/.venv/bin/python -m fkn_assistant.evaluation.runner --variant rag-b0-reference --dataset dev --repeats 3 --output kt3/runs/paired-rewrite/b0
-kt3/.venv/bin/python -m fkn_assistant.evaluation.runner --variant rag-b1-rewrite --dataset dev --repeats 3 --output kt3/runs/paired-rewrite/b1
-kt3/.venv/bin/python -m fkn_assistant.evaluation.report kt3/runs/paired-rewrite/b0 --compare kt3/runs/paired-rewrite/b1
+export PYTHONPATH=design-doc/kt3/src
+tar -xOzf design-doc/kt3/evidence/b0-reference-kt3/evidence.tar.gz calibration.json > design-doc/kt3/.cache/retrieval.json
+design-doc/kt3/.venv/bin/python -m fkn_assistant.evaluation.runner --variant rag-b0-reference --dataset dev --repeats 3 --output design-doc/kt3/runs/paired-rewrite/b0
+design-doc/kt3/.venv/bin/python -m fkn_assistant.evaluation.runner --variant rag-b1-rewrite --dataset dev --repeats 3 --output design-doc/kt3/runs/paired-rewrite/b1
+design-doc/kt3/.venv/bin/python -m fkn_assistant.evaluation.report design-doc/kt3/runs/paired-rewrite/b0 --compare design-doc/kt3/runs/paired-rewrite/b1
 ~~~
 
 Для B1 с переформулированием команда сравнения проверяет полноту всех повторов и сопоставимость настроек. 95%-интервалы разностей рассчитаны ресемплированием уникальных dev-кейсов вместе со всеми повторами. [Протокол и срез](evidence/b1-rewrite/protocol.md) · [Результаты B0/B1](evidence/b1-rewrite/results.md)
@@ -77,7 +77,7 @@ kt3/.venv/bin/python -m fkn_assistant.evaluation.report kt3/runs/paired-rewrite/
 [OpenAPI 3.1](infra/sandbox.openapi.yaml) фиксирует контракт запроса форм, предпросмотра тикета учебного офиса и подтверждения. Поднимите PostgreSQL через Compose. Перед запуском установите в окружении случайный `KT3_SANDBOX_TOKEN` с длиной от 24 символов и передавайте его доверенным клиентом как Bearer. Затем из корня запустите:
 
 ~~~sh
-kt3/.venv/bin/python -m fkn_assistant.sandbox_api
+design-doc/kt3/.venv/bin/python -m fkn_assistant.sandbox_api
 ~~~
 
 Шлюз доступен по loopback на 18083. Профиль выбирает доверенный тестовый клиент из синтетических данных. Для заявки можно передать реплику, затем отдельное событие кнопки с версией карточки. Для учебного офиса сначала запрашивается карточка E1–E4, клиент показывает её сводку, затем отдельным подтверждением создаёт запись в PostgreSQL. Повтор подтверждения возвращает тот же ID. Автоматический вызов этой операции из разговора и связь с учебным офисом относятся к решению команды по §11.
@@ -104,7 +104,7 @@ kt3/.venv/bin/python -m fkn_assistant.sandbox_api
 Отчёт из сохранённых результатов:
 
 ```sh
-kt3/.venv/bin/fkn-report kt3/runs/b0-kt3/dev > kt3/runs/b0-kt3/results-rag.md
+design-doc/kt3/.venv/bin/fkn-report design-doc/kt3/runs/b0-kt3/dev > design-doc/kt3/runs/b0-kt3/results-rag.md
 ```
 
 После ручной проверки добавь `--grades путь/к/разметке.jsonl`. Каждая строка содержит
@@ -115,13 +115,13 @@ kt3/.venv/bin/fkn-report kt3/runs/b0-kt3/dev > kt3/runs/b0-kt3/results-rag.md
 Читаемая копия пакета ручной проверки:
 
 ```sh
-kt3/.venv/bin/fkn-report kt3/runs/b0-kt3/dev --review > kt3/runs/b0-kt3/dev/review.md
+design-doc/kt3/.venv/bin/fkn-report design-doc/kt3/runs/b0-kt3/dev --review > design-doc/kt3/runs/b0-kt3/dev/review.md
 ```
 
 Согласие по исходным меткам двух участников, до объединения:
 
 ```sh
-kt3/.venv/bin/fkn-report kt3/runs/b0-kt3/dev --agreement reviewer_a.jsonl reviewer_b.jsonl
+design-doc/kt3/.venv/bin/fkn-report design-doc/kt3/runs/b0-kt3/dev --agreement reviewer_a.jsonl reviewer_b.jsonl
 ```
 
 Команда выводит число совпавших итоговых вердиктов, κ Коэна и ID кейсов, где расходится хотя бы один критерий.

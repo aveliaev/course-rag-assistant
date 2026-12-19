@@ -8,7 +8,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = Path("kt3/src/fkn_assistant")
+PACKAGE = Path("design-doc/kt3/src/fkn_assistant")
 # Проверяем именованные объявления в принятом в проекте стиле, включая private.
 SWIFT = re.compile(
     r"^\s*(?:(?:private|fileprivate|internal|public|open|static|class|mutating|"
@@ -90,7 +90,7 @@ def main():
             "--",
             "*.py",
             "*.swift",
-            "kt4/dashboard/template.html",
+            "design-doc/kt4/dashboard/template.html",
         ],
         cwd=ROOT,
         text=True,

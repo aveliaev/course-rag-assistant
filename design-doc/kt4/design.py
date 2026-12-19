@@ -1,16 +1,18 @@
-"""Update the single KT4 document from the submitted KT3 revision and measured data."""
+"""Build a local draft from KT3 and the KT4 measurements, preserving the final document."""
 
 import json
 import re
 import subprocess
+from pathlib import Path
 
 from paired import build
 
 from fkn_assistant.config import BASE, REPO
 from fkn_assistant.evaluation.dataset import snapshot
 
-OUT = REPO / "kt4/evidence"
-DOC = REPO / "design_doc_kt4.md"
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "evidence"
+DRAFT = HERE.parent / "design_doc_kt4.generated.md"
 REV = "8e3b066201e9a34a62b64841d23118269af6b649"
 
 
@@ -171,7 +173,7 @@ def failures(root):
 
 
 def render():
-    """Обновляет единый дизайн-документ на основе предыдущей редакции и данных КТ4."""
+    """Собирает черновик по исходному тексту КТ3 и измерениям КТ4."""
     doc = subprocess.check_output(
         ["git", "-C", str(REPO), "show", REV + ":design_doc_kt3.md"]
     ).decode()
@@ -248,7 +250,7 @@ def render():
         11,
         "**Обновление КТ4.** Производительность одноходового режима измерена в §3. Независимый тест, новая оценка людьми и перенос результатов на реальную нагрузку остаются открытыми. Сервисы вуза и реальная очередь офиса не подключены. Статус сдачи — локальная подготовка, PR и форма остаются за командой. Далее сохранены исходные владельцы вопросов.",
     )
-    DOC.write_text(
+    DRAFT.write_text(
         "\n".join(line.rstrip() for line in doc.splitlines()).rstrip() + "\n"
     )
 

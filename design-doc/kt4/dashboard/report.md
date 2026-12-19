@@ -2,7 +2,7 @@
 
 Статическая копия дашборда для просмотра на GitHub. Интерактивная версия с фильтрами — [index.html](index.html), инструкция — [README.md](README.md).
 
-Источник: `kt4/evidence/spans.jsonl.gz`, run_id `abdd1eff253e40c8bcd520102bd69292`. Ходов 1800. P95 — ближайший ранг вверх, P50 — медиана.
+Источник: `design-doc/kt4/evidence/spans.jsonl.gz`, run_id `abdd1eff253e40c8bcd520102bd69292`. Ходов 1800. P95 — ближайший ранг вверх, P50 — медиана.
 
 ![Скриншот дашборда](screenshot.png)
 

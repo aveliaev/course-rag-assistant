@@ -250,7 +250,7 @@ class PostgresReplayTests(unittest.TestCase):
         try:
             self.sandbox = Sandbox()
         except psycopg.Error:
-            self.skipTest("PostgreSQL from kt3/infra/compose.yaml is not running")
+            self.skipTest("PostgreSQL from design-doc/kt3/infra/compose.yaml is not running")
 
     def test_certificate_dialogue_with_confirmation(self):
         """Проверяет повтор заказа справки без второй записи в PostgreSQL."""

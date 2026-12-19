@@ -1,6 +1,6 @@
 # Дашборд КТ4 по сохранённым спанам
 
-Дашборд пересчитывает показатели Final v2 и reference из `kt4/evidence/spans.jsonl.gz`. Ключи GigaChat, Docker и сеть для этого не нужны, достаточно Python 3.9+ без сторонних пакетов. `metrics.jsonl.gz` присоединяется по `trace_id` только ради двух полей, которых нет в спанах: тип кейса (`form`) и защитный ответ (`fallback`). `summary.json` используется только для сверки.
+Дашборд пересчитывает показатели Final v2 и reference из `design-doc/kt4/evidence/spans.jsonl.gz`. Ключи GigaChat, Docker и сеть для этого не нужны, достаточно Python 3.9+ без сторонних пакетов. `metrics.jsonl.gz` присоединяется по `trace_id` только ради двух полей, которых нет в спанах: тип кейса (`form`) и защитный ответ (`fallback`). `summary.json` используется только для сверки.
 
 ## Как посмотреть без доступа к компьютеру автора
 
@@ -12,16 +12,16 @@
 Из корня репозитория:
 
 ~~~sh
-python3 kt4/verify.py
-python3 kt4/dashboard/build.py
+python3 design-doc/kt4/verify.py
+python3 design-doc/kt4/dashboard/build.py
 ~~~
 
-Ожидаемый вывод: `OK 1800 turns 9366 spans` и `OK 1800 turns 9366 spans dashboard matches summary.json`. Скрипт перезаписывает `index.html` и `report.md`. Только пересчёт и сверка, без записи файлов: `python3 kt4/dashboard/build.py --check`. При любом расхождении скрипт печатает `MISMATCH` со списком полей и завершается с кодом 1.
+Ожидаемый вывод: `OK 1800 turns 9366 spans` и `OK 1800 turns 9366 spans dashboard matches summary.json`. Скрипт перезаписывает `index.html` и `report.md`. Только пересчёт и сверка, без записи файлов: `python3 design-doc/kt4/dashboard/build.py --check`. При любом расхождении скрипт печатает `MISMATCH` со списком полей и завершается с кодом 1.
 
 Скриншот снимается из `index.html` любым браузером. На macOS с Chrome:
 
 ~~~sh
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --window-size=1440,2440 --screenshot="$PWD/kt4/dashboard/screenshot.png" "file://$PWD/kt4/dashboard/index.html"
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --window-size=1440,2440 --screenshot="$PWD/design-doc/kt4/dashboard/screenshot.png" "file://$PWD/design-doc/kt4/dashboard/index.html"
 ~~~
 
 ## Файлы
@@ -43,7 +43,7 @@ python3 kt4/dashboard/build.py
 |---|---|
 | e2e | `end_time − start_time` корневого спана `turn`. Ответ показывается пользователю только после проверки JSON и цитат, так что e2e — время до показа проверенного ответа |
 | TTFT | `generate.attributes.ttft_ms`: время до первого фрагмента потока JSON от модели. Считается только для ходов с генерацией. Ходы без модели в выборку не входят и нулём не кодируются, их число показано отдельно |
-| P50 / P95 | Медиана (`statistics.median`) и ближайший ранг вверх: `sorted[ceil(0.95·n) − 1]`, как в `kt4/verify.py` |
+| P50 / P95 | Медиана (`statistics.median`) и ближайший ранг вверх: `sorted[ceil(0.95·n) − 1]`, как в `design-doc/kt4/verify.py` |
 | Токены и вызовы | Сумма `prompt_tokens`, `completion_tokens`, `total_tokens` и число спанов `generate` |
 | Стоимость | Фактически 0 ₽: в архиве `cost_rub = 0` в предположении бесплатной квоты GigaChat-3-Ultra, для которой нет публичной платной ставки. Расчётная стоимость применяет к измеренным токенам ставки Lite и Pro 5.1 из §3.3 дизайн-дока. Это сценарий бюджета, а не счёт. Ставки меняются в `config.json` |
 | Обращение | Ходы с одним `task_id` внутри варианта и повтора. В этом прогоне каждое обращение состоит из одного хода |

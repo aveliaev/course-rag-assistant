@@ -4,7 +4,7 @@
 
 Правила учёбы, инструкции и бланки разбросаны по разным страницам сайта ВШЭ. Мы хотим, чтобы студенту хватило одного чата. Он описывает ситуацию своими словами, а Ворон находит ответ со ссылкой на документ или помогает заполнить заявку.
 
-[Примеры диалогов](#что-можно-написать-ворону) · [Запуск на iPhone в симуляторе](app/README.md) · [Код RAG](kt3/src/fkn_assistant/rag.py#L78)
+[Дизайн-документ КТ4](design-doc/design_doc_kt4.md) · [Примеры диалогов](#что-можно-написать-ворону) · [Запуск в симуляторе](app/README.md) · [Код RAG](design-doc/kt3/src/fkn_assistant/rag.py#L78)
 
 ## Что можно написать Ворону
 
@@ -45,22 +45,22 @@
 
 Эти цифры показывают, как часто Ворон находит и цитирует нужный источник. Точность ответов на новые вопросы предстоит оценить отдельно.
 
-[Сравнение версий](kt4/comparison.md) · [Проверка диалогов с заявками](kt4/evidence/dialogues.json) · [Панель результатов](kt4/dashboard/README.md)
+[Сравнение версий](design-doc/kt4/comparison.md) · [Проверка диалогов с заявками](design-doc/kt4/evidence/dialogues.json) · [Панель результатов](design-doc/kt4/dashboard/README.md)
 
 ## Для разработчиков
 
-**Начните с [`Rag.turn()`](kt3/src/fkn_assistant/rag.py#L78).** Здесь сервер решает, нужно ли найти документ, запросить уточнение или продолжить оформление заявки. [Схема обработки сообщения](docs/architecture.md) показывает весь путь от iPhone до ответа.
+**Начните с [`Rag.turn()`](design-doc/kt3/src/fkn_assistant/rag.py#L78).** Здесь сервер решает, нужно ли найти документ, запросить уточнение или продолжить оформление заявки. [Схема обработки сообщения](docs/architecture.md) показывает весь путь от iPhone до ответа.
 
-- [Интерфейс чата](app/HSEApp/Features/Assistant) и [мобильный API](kt3/src/fkn_assistant/api/mobile.py#L111) связывают приложение на SwiftUI с сервером на Python.
-- [Поиск в Qdrant](kt3/src/fkn_assistant/retrieval) отбирает фрагменты документов. [Клиент GigaChat](kt3/src/fkn_assistant/providers/gigachat.py) передаёт их модели GigaChat-3-Ultra.
-- [Обработчик заявок](kt3/src/fkn_assistant/applications) проверяет поля, владельца и подтверждение. Черновики и заявки хранятся в PostgreSQL.
+- [Интерфейс чата](app/HSEApp/Features/Assistant) и [мобильный API](design-doc/kt3/src/fkn_assistant/api/mobile.py#L111) связывают приложение на SwiftUI с сервером на Python.
+- [Поиск в Qdrant](design-doc/kt3/src/fkn_assistant/retrieval) отбирает фрагменты документов. [Клиент GigaChat](design-doc/kt3/src/fkn_assistant/providers/gigachat.py) передаёт их модели GigaChat-3-Ultra.
+- [Обработчик заявок](design-doc/kt3/src/fkn_assistant/applications) проверяет поля, владельца и подтверждение. Черновики и заявки хранятся в PostgreSQL.
 
 ### Как запустить
 
 1. **Быстрая проверка.** Выполните `make check` в корне проекта. Нужны Git, Make и Python 3.12. Ключ модели и база данных для этой проверки не требуются.
 2. **Чат на iPhone.** [Подготовьте сервер, индекс и симулятор](app/README.md), затем выполните `make ios`. Ключ GigaChat остаётся на сервере. Запросы к модели расходуют квоту.
-3. **Серверные тесты.** Установите зависимости [сервера](kt3/README.md) и [модуля оценки](kt4/README.md), запустите PostgreSQL и выполните `make test`.
+3. **Серверные тесты.** Установите зависимости [сервера](design-doc/kt3/README.md) и [модуля оценки](design-doc/kt4/README.md), запустите PostgreSQL и выполните `make test`.
 
-На первом скриншоте показан ответ из [сохранённого прогона B0](kt3/evidence/README.md), файл `dev/responses/E029-1.json`. Карточки справки и пропуска получены в симуляторе через локальный сервер.
+На первом скриншоте показан ответ из [сохранённого прогона B0](design-doc/kt3/evidence/README.md), файл `dev/responses/E029-1.json`. Карточки справки и пропуска получены в симуляторе через локальный сервер.
 
-[Дизайн-документ](design_doc_kt4.md) · [Лицензия MIT](LICENSE)
+[Результаты КТ4](design-doc/design_doc_kt4.md#итоги-кт4) · [Материалы КТ3 и КТ4](design-doc/) · [Лицензия MIT](LICENSE)
