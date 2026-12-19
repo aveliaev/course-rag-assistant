@@ -257,6 +257,7 @@ class Sandbox:
         fail_submit=False,
         deadline=None,
         interpretation=None,
+        target_route=None,
     ):
         """Обрабатывает событие кнопки или дополняет черновик значениями из реплики и профиля.
 
@@ -266,6 +267,11 @@ class Sandbox:
         owner = str(profile["id"])
         if key[2] != owner or not profile.get("is_synthetic"):
             raise ValueError("untrusted_identity")
+        # В мобильном плане независимые вопросы не дополняют последнюю открытую форму.
+        if not button and target_route == "rag_answer":
+            return None
+        if target_route not in (None, "enrollment_certificate", "temp_pass"):
+            raise ValueError("unknown_form_route")
         with self.action_transaction(deadline):
             self.execute(
                 "forms",
@@ -295,17 +301,21 @@ class Sandbox:
                     (*key, str(button.get("draft_id", ""))),
                 ).fetchone()
             else:
+                if target_route:
+                    select += " and route=%s"
                 row = self.execute(
                     "forms",
                     deadline,
                     select + " order by seq desc limit 1 for update",
-                    key,
+                    (*key, target_route) if target_route else key,
                 ).fetchone()
             if button:
                 if button.get("action") == "confirm" and not can_apply(profile, text):
                     return result("refuse", "rag_answer", "Подтверждение недоступно.")
                 return self.button(key, row, now, button, fail_submit, deadline)
-            route = route_for(text) if interpretation is None else interpretation.route
+            route = target_route or (
+                route_for(text) if interpretation is None else interpretation.route
+            )
             if (
                 row
                 and row[4] in ("clarify", "draft_ready")

@@ -14,7 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from fkn_assistant.api.contracts import Button
 from fkn_assistant.api.http import handler_for
+from fkn_assistant.api.mobile_tools import MobileTools
+from fkn_assistant.api.student import Agenda
 from fkn_assistant.applications.forms import Sandbox
+from fkn_assistant.applications.schedule import load_schedule
 from fkn_assistant.config import REPO, RESOURCES
 from fkn_assistant.providers.gigachat import GigaChat
 from fkn_assistant.rag import Rag
@@ -27,13 +30,14 @@ class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     session_id: UUID
+    request_id: UUID | None = None
     question: str = Field(default="", max_length=2000)
     button: Button | None = None
 
     @model_validator(mode="after")
     def check_action(self):
         """Требует ровно одно действие. Для подтверждения дополнительно нужен токен карточки."""
-        if bool(self.question) == bool(self.button):
+        if bool(self.question) == bool(self.button) or "\x00" in self.question:
             raise ValueError("Supply either a question or a button")
         if (
             self.button
@@ -101,34 +105,44 @@ def mobile_reply(answer, trace):
 
 
 class MobileGateway:
-    def __init__(self, rag, profile):
+    def __init__(self, rag, profile, *, clock=None, schedule_provider=load_schedule):
         """Закрепляет за локальным шлюзом один проверенный синтетический профиль."""
         if not profile.get("is_synthetic"):
             raise ValueError("Expected a synthetic profile")
         self.rag = rag
         self.profile = profile
 
-    def post(self, path, body):
-        """Проверяет запрос чата и вызывает Rag.turn от имени серверного профиля.
+        self.clock = clock or (lambda: datetime.now(ZoneInfo("Europe/Moscow")))
+        self.agenda = Agenda(str(profile["id"]), rag.sandbox.db, schedule_provider)
+        self.tools = MobileTools(self.agenda, self._answer)
 
-        Возвращает код HTTP и данные ответа. Время хода задаёт сервер по московскому времени.
-        """
-        if path != "/api/chat":
-            return 404, {"code": "unknown_operation"}
-        try:
-            turn = Turn.model_validate_json(body)
-        except ValidationError:
-            return 422, {"code": "invalid_request"}
-        button = turn.button.model_dump(mode="json") if turn.button else None
+    def _answer(self, session, text, now, button=None, target_route=None):
+        """Сохраняет правила Final для цитат, версий карточек и подтверждения кнопкой."""
         answer, trace = self.rag.turn(
             "ios-demo",
-            str(turn.session_id),
+            str(session),
             self.profile,
-            turn.question,
-            datetime.now(ZoneInfo("Europe/Moscow")).isoformat(),
+            text,
+            now.isoformat(),
             button,
+            target_route=target_route,
         )
-        return 200, mobile_reply(answer, trace)
+        reply = mobile_reply(answer, trace)
+        if button:
+            reply["route"] = answer["route"]
+        return reply
+
+    def post(self, path, body):
+        """Один ход чата и все его инструменты используют общее серверное время."""
+        now = self.clock()
+        try:
+            if path == "/api/student":
+                return self.agenda.post(body, now)
+            if path == "/api/chat":
+                return self.tools.run(Turn.model_validate_json(body), now)
+        except ValidationError:
+            return 422, {"code": "invalid_request"}
+        return 404, {"code": "unknown_operation"}
 
 
 def main():

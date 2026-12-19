@@ -76,13 +76,23 @@ class Rag:
         self.rewrite_query = rewrite_query
 
     def turn(
-        self, space, session, profile, text, now, button=None, limit=None, fail=None
+        self,
+        space,
+        session,
+        profile,
+        text,
+        now,
+        button=None,
+        limit=None,
+        fail=None,
+        *,
+        target_route=None,
     ):
         """Обрабатывает вопрос или нажатие и возвращает пару из ответа и внутренней трассировки.
 
         История и заявки изолированы по пространству, сессии и владельцу. Время now
         передаётся в ISO 8601 с часовым поясом. Событие button приходит только из проверенной
-        карточки.
+        карточки. target_route задаёт сервер для изоляции независимых шагов мобильного плана.
 
         Трассировка содержит внутренний контекст. Клиенту передают только разрешённые поля
         ответа.
@@ -149,7 +159,9 @@ class Rag:
                     ), trace
             else:
                 form_args = {}
-                if self.planning and not button and text.strip():
+                if target_route is not None and not button:
+                    form_args["target_route"] = target_route
+                elif self.planning and not button and text.strip():
                     from fkn_assistant.applications.planner import interpret
 
                     steps.take("plan")
