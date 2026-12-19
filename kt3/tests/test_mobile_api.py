@@ -81,6 +81,32 @@ class MobileTests(unittest.TestCase):
         self.assertEqual(status, 200)
         return reply
 
+    def test_render_one_source_per_section(self):
+        """Скрывает метки подтверждённых фрагментов, сохраняя номера кабинетов и разные разделы."""
+        first = self.search.retrieve.return_value[0]
+        self.search.retrieve.return_value = [
+            first,
+            first | {"citation_id": "doc:2"},
+            first | {"citation_id": "doc:3", "clause_id": "п. 5"},
+        ]
+        self.client.generate.return_value = Completion(
+            json.dumps(
+                dict(
+                    status="answer",
+                    answer="Заявку примут в S2 [S1, S2]. Срок указан ниже (п. S3).",
+                    citations=["S1", "S2", "S3"],
+                )
+            ),
+            MODEL,
+            {},
+            "stop",
+            "fixture",
+        )
+        self.select("search_documents", "Как подать заявку?")
+        _, reply = self.send(question="Как подать заявку?")
+        self.assertEqual(reply["text"], "Заявку примут в S2. Срок указан ниже.")
+        self.assertEqual([s["clause"] for s in reply["sources"]], ["п. 3", "п. 5"])
+
     def test_final_pipeline_and_public_citation(self):
         """Сверяет выбор модели, изоляцию истории и публичные поля ссылки на документ."""
         self.assertEqual(

@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from contextlib import ExitStack
 from datetime import datetime
 from http.server import HTTPServer
@@ -68,6 +69,23 @@ def source_link(value):
     return None
 
 
+_MARKERS = r"S[1-5](?:\s*[,;]\s*S[1-5])*"
+_INLINE_CITATION = re.compile(
+    rf"[ \t]*(?:\[(?:{_MARKERS})\]|\((?:(?:пп?\.|источник)\s*)?{_MARKERS}\))"
+)
+
+
+def _display_text(text, labels):
+    """Убирает из текста только ссылки на уже показанные карточки источников."""
+
+    def remove_verified(match):
+        """Сохраняет упоминания, отсутствующие в проверенном списке ссылок."""
+        referenced = set(re.findall(r"S[1-5]", match[0]))
+        return "" if referenced <= labels else match[0]
+
+    return _INLINE_CITATION.sub(remove_verified, text).strip() or text
+
+
 def mobile_reply(answer, trace):
     # Return only citations selected and checked by Rag.generate. Keep the trace
     # (including the prompt, file paths and discarded passages) on the server.
@@ -76,20 +94,28 @@ def mobile_reply(answer, trace):
     Передаёт клиенту поля активной заявки и версию карточки, необходимые для следующего
     нажатия.
     """
-    titles = {hit["citation_id"]: hit["title"] for hit in trace["context"]}
+    context = {
+        hit["citation_id"]: (f"S{i}", hit["title"])
+        for i, hit in enumerate(trace["context"], 1)
+    }
     sources = []
+    labels = set()
     for ref in answer["citations"]:
         if ref.get("source_kind") == "synthetic":
             continue
-        sources.append(
-            {
-                "title": titles.get(ref["citation_id"]) or ref["doc_id"],
-                "clause": ref["clause_id"],
-                "version": ref["version"],
-                "url": source_link(ref.get("source_url")),
-            }
-        )
-    reply = {"status": answer["status"], "text": answer["answer"], "sources": sources}
+        label, title = context.get(ref["citation_id"], (None, None))
+        if label:
+            labels.add(label)
+        source = {
+            "title": title or ref["doc_id"],
+            "clause": ref["clause_id"],
+            "version": ref["version"],
+            "url": source_link(ref.get("source_url")),
+        }
+        if source not in sources:
+            sources.append(source)
+    text = _display_text(answer["answer"], labels) if labels else answer["answer"]
+    reply = {"status": answer["status"], "text": text, "sources": sources}
     if answer.get("draft_id") and answer["status"] in ("clarify", "draft_ready"):
         reply["draft"] = {
             "route": answer["route"],
