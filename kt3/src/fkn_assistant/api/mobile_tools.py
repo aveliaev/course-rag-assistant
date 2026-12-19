@@ -1,5 +1,6 @@
 """Выполнение вызовов GigaChat и отдельный локальный режим мобильного приложения."""
 
+import logging
 import re
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
@@ -176,7 +177,10 @@ class MobileTools:
                 if step.name == "clarify":
                     break
                 agent.observe(part)
-        except InvalidCall:
+        except InvalidCall as exc:
+            logging.getLogger(__name__).info(
+                "tool_call_rejected reason=%s completed_steps=%d", str(exc), len(tools)
+            )
             if not parts:
                 state.pending = pending
             parts.append(

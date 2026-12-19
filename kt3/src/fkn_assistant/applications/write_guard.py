@@ -4,6 +4,7 @@ import re
 
 from fkn_assistant.applications.deadlines import is_deadline_write
 from fkn_assistant.applications.eligibility import THIRD_PARTY
+from fkn_assistant.applications.tool_plan import TRANSITION, message_fragments
 
 # Текст команды внутри цитаты не даёт разрешения. Кавычки у названия задачи допустимы.
 _QUOTED = re.compile(r"""«[^»]*»|“[^”]*”|„[^“]*“|"[^"]*"|'[^']*'|\x60[^\x60]*\x60""")
@@ -20,10 +21,7 @@ _OTHER = re.compile(
     r"\b(?:другу|подруге|одногруппни(?:ку|це)|другому студенту|чуж\w*|"
     r"(?:друг|подруга|одногруппник|одногруппница) (?:забыл|потерял)а?)\b"
 )
-_CONNECTOR = (
-    r"(?:и|а|затем|ещ[её]|потом|также|пожалуйста|сначала|далее|заодно|"
-    r"первым делом|после этого|напоследок|теперь|давай)"
-)
+_CONNECTOR = rf"(?:{TRANSITION}|пожалуйста|первым делом|теперь|давай)"
 _OBJECT = {
     "prepare_certificate": re.compile(
         r"\b(?:справк[уаи]|(?:enroll?ment|student status) certificate)\b"
@@ -48,7 +46,9 @@ def allow_write(tool: str, query: str, message: str, *, active: bool = False) ->
     Для открытой формы допустимо уточнение поля. Текст модели, история и результат
     другого инструмента не могут заменить фрагмент текущего сообщения.
     """
-    query = " ".join(query.casefold().split())
+    # Конечный знак остаётся в сообщении как граница со следующей просьбой.
+    # Вопросительный знак сохраняем и в проверяемой фразе, чтобы исключить запись.
+    query = " ".join(query.casefold().split()).rstrip(".!")
     message = " ".join(message.casefold().split())
     if not query or not (
         match := re.search(r"(?<!\w)" + re.escape(query) + r"(?!\w)", message)
@@ -88,6 +88,19 @@ def allow_write(tool: str, query: str, message: str, *, active: bool = False) ->
             phrase,
         )
     )
+
+
+def deadline_requests(message: str) -> dict[str, str]:
+    """Нумерует только дословные команды, прошедшие проверку в контексте всего сообщения.
+
+    Метки относятся к текущей реплике. Они не запускают запись и не задают порядок действий.
+    """
+    fragments = (
+        part
+        for part in message_fragments(message)
+        if allow_write("create_deadline", part, message)
+    )
+    return {f"d{i}": part for i, part in enumerate(fragments, 1)}
 
 
 def explicit_update(text: str, reason: str) -> bool:

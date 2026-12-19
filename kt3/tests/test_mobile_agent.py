@@ -161,6 +161,87 @@ class MobileAgentTests(MobileGatewayCase):
             NOW.replace(hour=16) + timedelta(days=1),
         )
 
+    def test_select_task_by_reference_and_show_all(self):
+        """Разрешает метки до разбора дат. Порядок записей выбирает модель."""
+        self.script(
+            call("create_deadline", query="d2", lesson_ref=""),
+            call("create_deadline", query="d1"),
+            call("list_deadlines"),
+        )
+        answer = self.ask(
+            "Напомни купить чай и кофе завтра к 10:30. "
+            "Затем добавь задачу собрать макет в пятницу к 14:45. "
+            "После этого выведи задачи."
+        )
+        context = json.loads(self.rounds[0][1]["content"])
+        self.assertEqual(set(context["deadline_requests"]), {"d1", "d2"})
+        self.assertEqual(
+            answer["tools"], ["create_deadline", "create_deadline", "list_deadlines"]
+        )
+        tasks = self.student()["deadlines"]
+        self.assertEqual(
+            [(t["title"], t["due"][:16]) for t in tasks],
+            [
+                ("Купить чай и кофе", "2026-12-15T10:30"),
+                ("Собрать макет", "2026-12-18T14:45"),
+            ],
+        )
+        self.assertTrue(answer["text"].startswith("Добавил в дедлайны\nСобрать макет"))
+        self.assertIn("Активные дедлайны", answer["text"])
+
+    def test_relative_request_with_one_lesson(self):
+        """При единственной подходящей паре можно не повторять ссылку в следующем сообщении."""
+        self.script(call("get_schedule", query="первая лекция"))
+        response = self.ask("Где первая лекция?")
+        start = datetime.fromisoformat(response["lessons"][0]["start"])
+        self.script(call("create_deadline", query="d1"))
+        answer = self.ask("Тогда напомни взять ноутбук за 45 минут до неё.")
+        self.assertEqual(answer["tools"], ["create_deadline"])
+        (task,) = self.student()["deadlines"]
+        self.assertEqual(
+            datetime.fromisoformat(task["due"]), start - timedelta(minutes=45)
+        )
+        self.assertIn("Взять ноутбук", task["title"])
+
+    def test_references_require_current_permission_and_valid_lesson(self):
+        """Блокирует отрицание, цитату, замену части запроса и неопределённое занятие."""
+        request = "Добавь задачу распечатать инструкцию завтра к 17:00"
+        for text, key in (
+            (f"Не надо. {request}", "d1"),
+            (f"Объясни, {request}", "d1"),
+            (f"Что означает «{request}»?", "d1"),
+            (request + "?", "d1"),
+            (request, "d2"),
+            (request, request.replace("17:00", "12:00")),
+            (request, request.split(" к ")[0]),
+            ("Покажи список", "d1"),
+        ):
+            with self.subTest(text=text, key=key):
+                self.script(call("create_deadline", query=key))
+                self.assertFalse(self.ask(text)["tools"])
+        self.script(
+            call("get_schedule", query="первый экзамен"),
+            call("get_schedule", query="последний экзамен"),
+            call("create_deadline", query="d1"),
+        )
+        result = self.ask("Напомни взять карандаш за час до него")
+        self.assertNotIn("create_deadline", result["tools"])
+        self.assertFalse(self.student()["deadlines"])
+
+    def test_alias_and_quote_cannot_write_twice(self):
+        """Останавливает повтор под другим обозначением, не раскрывая текст в журнале."""
+        task = "Напомни забрать билет через три часа"
+        self.script(
+            call("create_deadline", query="d1"), call("create_deadline", query=task)
+        )
+        with self.assertLogs("fkn_assistant.api.mobile_tools", level="INFO") as events:
+            answer = self.ask(task)
+        self.assertEqual(answer["tools"], ["create_deadline"])
+        self.assertEqual(len(self.student()["deadlines"]), 1)
+        self.assertIn("already_written", events.output[0])
+        self.assertNotIn("билет", events.output[0])
+        self.assertNotIn(self.session, events.output[0])
+
     def test_bad_arguments_and_unknown_calls_never_execute(self):
         """Блокирует подмену профиля, ложный срок, отправку формы и прямое подтверждение."""
         for bad in (
