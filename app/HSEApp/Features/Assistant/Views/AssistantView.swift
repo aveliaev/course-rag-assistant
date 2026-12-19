@@ -3,7 +3,7 @@ import SwiftUI
 /// Экран диалога с Вороном. Состояние переживает переключение вкладок.
 struct AssistantView: View {
     @ObservedObject var conversation: AssistantConversation
-    let onBack: () -> Void
+    let openTab: (AppTab) -> Void
     /// Проверяет, содержит ли поле ввода только пробельные символы.
     private var empty: Bool {
         conversation.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -17,7 +17,7 @@ struct AssistantView: View {
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 14) {
                         if conversation.messages.isEmpty {
-                            bubble(ChatMessage(text: "Привет! Я Ворон. Помогу разобраться в правилах ВШЭ, найти информацию о курсе или заполнить учебную заявку."))
+                            bubble(ChatMessage(text: "Привет! Я Ворон. Могу проверить расписание, добавить дедлайн, подготовить заявку и найти ответ в документах ВШЭ. Можешь попросить сразу о нескольких делах."))
                         }
                         ForEach(conversation.messages) { message in
                             bubble(message)
@@ -59,17 +59,17 @@ struct AssistantView: View {
     private var quickActions: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if let draft = conversation.draft {
-                    if draft.route == "temp_pass" {
-                        quickButton("DEMO_A", icon: "building.2")
-                        quickButton("DEMO_B", icon: "building.2")
-                    } else {
-                        quickButton("На русском", icon: "text.bubble")
-                        quickButton("На английском", icon: "text.bubble")
-                    }
-                } else {
+                ForEach(conversation.pendingDrafts, id: \.draftId) { draft in
+                    draftActions(draft)
+                }
+                if conversation.pendingDrafts.isEmpty {
+                    quickButton("Первый экзамен", icon: "calendar", question: "Когда у меня первый экзамен?")
+                    quickButton("Напомнить за 3 дня до экзамена", icon: "bell",
+                                question: "Напомни подготовиться за три дня до первого экзамена")
+                    quickButton("Мои дедлайны", icon: "checkmark.circle")
+                    quickButton("Расписание на завтра", icon: "clock")
                     quickButton("Как подать апелляцию?", icon: "questionmark.circle")
-                    quickButton("Заказать справку", icon: "doc.text")
+                    quickButton("Заказать справку", icon: "doc.text", question: "Нужна справка об обучении")
                     quickButton("Забыл пропуск", icon: "person.text.rectangle")
                 }
             }
@@ -79,9 +79,28 @@ struct AssistantView: View {
         .frame(height: 40)
     }
 
-    /// Отправляет видимый текст подсказки как обычный вопрос.
-    private func quickButton(_ title: String, icon: String) -> some View {
-        Button { conversation.ask(title) } label: {
+    /// Явно называет заявку, чтобы при двух черновиках уточнение попало в нужную форму.
+    @ViewBuilder
+    private func draftActions(_ draft: AssistantReply.Draft) -> some View {
+        if draft.route == "temp_pass" {
+            if !["DEMO_A", "DEMO_B"].contains(draft.fields["building"] ?? "") {
+                quickButton("DEMO_A", icon: "building.2", question: "Временный пропуск в DEMO_A")
+                quickButton("DEMO_B", icon: "building.2", question: "Временный пропуск в DEMO_B")
+            }
+            if draft.fields["reason"] == nil {
+                quickButton("Забыл пропуск", icon: "person.text.rectangle")
+                quickButton("Потерял пропуск", icon: "person.text.rectangle")
+            }
+            quickButton("Пропуск на сегодня", icon: "calendar")
+        } else {
+            quickButton("На русском", icon: "text.bubble", question: "Справка об обучении на русском")
+            quickButton("На английском", icon: "text.bubble", question: "Справка об обучении на английском")
+        }
+    }
+
+    /// Отправляет текст подсказки или её полную формулировку как обычный запрос.
+    private func quickButton(_ title: String, icon: String, question: String? = nil) -> some View {
+        Button { conversation.ask(question ?? title) } label: {
             Label(title, systemImage: icon)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(HSETheme.blue)
@@ -95,7 +114,7 @@ struct AssistantView: View {
     /// Объединяет переход назад и начало нового диалога.
     private var assistantHeader: some View {
         HStack(spacing: 12) {
-            Button(action: onBack) {
+            Button(action: { openTab(.schedule) }) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 23, weight: .semibold))
                     .frame(width: 30, height: 56)
@@ -151,10 +170,12 @@ struct AssistantView: View {
                     .background(Color.white, in: Circle())
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text(message.text)
-                    .font(.system(size: 16))
-                    .foregroundStyle(message.isMine ? Color.white : HSETheme.ink)
-                    .textSelection(.enabled)
+                if !message.text.isEmpty {
+                    Text(message.text)
+                        .font(.system(size: 16))
+                        .foregroundStyle(message.isMine ? Color.white : HSETheme.ink)
+                        .textSelection(.enabled)
+                }
                 if let reply = message.reply {
                     ForEach(reply.sources.indices, id: \.self) { i in
                         let source = reply.sources[i]
@@ -171,21 +192,22 @@ struct AssistantView: View {
                     if let number = reply.number {
                         Text("№ \(number)").font(.caption).textSelection(.enabled)
                     }
-                    if let draft = reply.draft {
-                        DraftDetails(draft: draft)
-                        if conversation.activeCard == message.id {
-                            VStack(spacing: 8) {
-                                if reply.status == "draft_ready", draft.confirmation != nil {
-                                    Button { conversation.act(.confirm, on: message) } label: {
-                                        Text("Подтвердить").bold().frame(maxWidth: .infinity)
-                                    }
-                                    .buttonStyle(.borderedProminent)
+                    agendaLinks(reply)
+                }
+                if let draft = message.draft {
+                    DraftDetails(draft: draft)
+                    if conversation.isActive(message) {
+                        VStack(spacing: 8) {
+                            if draft.confirmation != nil {
+                                Button { conversation.act(.confirm, on: message) } label: {
+                                    Text("Подтвердить").bold().frame(maxWidth: .infinity)
                                 }
-                                Button("Отменить заявку") { conversation.act(.cancel, on: message) }
-                                    .font(.subheadline)
+                                .buttonStyle(.borderedProminent)
                             }
-                            .disabled(conversation.sending)
+                            Button("Отменить заявку") { conversation.act(.cancel, on: message) }
+                                .font(.subheadline)
                         }
+                        .disabled(conversation.sending)
                     }
                 }
             }
@@ -194,6 +216,35 @@ struct AssistantView: View {
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .shadow(color: message.isMine ? .clear : Color.black.opacity(0.035), radius: 8, y: 3)
             if !message.isMine { Spacer(minLength: 20) }
+        }
+    }
+
+    /// Открывает конкретную встречу из ответа и полные списки без потери диалога.
+    @ViewBuilder
+    private func agendaLinks(_ reply: AssistantReply) -> some View {
+        let lessons = reply.lessons ?? []
+        let tools = reply.tools ?? []
+        ForEach(lessons.indices, id: \.self) { index in
+            let lesson = lessons[index]
+            if let url = lesson.meeting {
+                Link(destination: url) {
+                    Label("\(lesson.title) · \(lesson.start.formatted(StudentClock.timestamp)) МСК",
+                          systemImage: "video.fill")
+                        .font(.footnote.weight(.semibold))
+                }
+            }
+        }
+        if !lessons.isEmpty || tools.contains("get_schedule") || tools.contains("get_breaks") {
+            Button { openTab(.schedule) } label: {
+                Label("Открыть расписание", systemImage: "calendar").font(.subheadline.bold())
+            }
+            .buttonStyle(.bordered)
+        }
+        if reply.deadlines?.isEmpty == false || tools.contains("create_deadline") || tools.contains("list_deadlines") {
+            Button { openTab(.deadlines) } label: {
+                Label("Мои дедлайны", systemImage: "checkmark.circle").font(.subheadline.bold())
+            }
+            .buttonStyle(.bordered)
         }
     }
 }
