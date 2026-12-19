@@ -199,9 +199,9 @@ CREDIT = r"\bзачет(?:а|у|ом|е|ы|ов|ам|ами|ах)?\b"
 CONTROL = (
     r"\b(?:(?:текущ|рубежн)\w* контрол\w*|трк|контрольн(?:ая|ые|ый|ую|ой|ых|ого|ым))\b"
 )
-GAP = r"\b(?:перерыв\w*|окн[оа]|свободн\w* врем\w*|между парами)\b"
-LINK = r"\b(?:ссылк\w*|линк\w*|зум\w*|zoom|телемост\w*|подключиться|трансляци\w*)\b"
-LESSON = r"\b(?:пар(?:а|ы|у|е|ой|ами|ах)?|заняти\w*|лекци\w*|семинар\w*|аудитори\w*)\b"
+GAP = r"\b(?:перерыв\w*|окн[оа]|свободен|свободн[аы]|свободн\w* врем\w*|между парами)\b"
+LINK = r"\b(?:ссылк\w*|линк\w*|зум\w*|zoom|телемост\w*|подключ\w*|трансляци\w*)\b"
+LESSON = r"\b(?:пар(?:а|ы|у|е|ой|ами|ах)?|заняти\w*|лекци\w*|консультаци\w*|семинар\w*|аудитори\w*)\b"
 POLICY = (
     r"\b(?:правил|положени|регламент|приказ|документ|справк|пересда|перенос|перенест|"
     r"пропус|опозд|отчисл|допуск|апелляц|стипенд|разрешен|порядок|как сда|как проход|как перес|как закры|"
@@ -283,14 +283,103 @@ def _day_text(day: date) -> str:
     return f"{DAY_NAMES[day.weekday()]}, {day.day} {MONTHS[day.month - 1]}"
 
 
-def _gaps(selected: list[tuple], now: datetime) -> ScheduleResult:
+_HOURS = (
+    "ноль",
+    "час|одного|один",
+    "двух|два",
+    "трех|три",
+    "четырех|четыре",
+    "пяти|пять",
+    "шести|шесть",
+    "семи|семь",
+    "восьми|восемь",
+    "девяти|девять",
+    "десяти|десять",
+    "одиннадцати|одиннадцать",
+    "двенадцати|двенадцать",
+)
+_HOUR_WORDS = {word: n for n, forms in enumerate(_HOURS) for word in forms.split("|")}
+_CLOCK = rf"(?:\d{{1,2}}(?::\d{{2}})?|{'|'.join(_HOUR_WORDS)})"
+_DAY_PART = r"(?:утра|вечера|дня|ночи)"
+_INTERVAL = re.compile(
+    rf"(?<![\d-])\b(?:с |между )?({_CLOCK}) *(?:до|и|по|[-–—]) *({_CLOCK})\b(?: ({_DAY_PART}))?"
+)
+_BOUND = re.compile(
+    rf"\b(после|до|с) ({_CLOCK})\b(?! (?:{'|'.join(MONTHS)})\b|[./]\d)(?: ({_DAY_PART}))?"
+)
+_ORDINALS = (
+    "перв",
+    "втор",
+    "трет",
+    "четверт",
+    "пят",
+    "шест",
+    "седьм",
+    "восьм",
+    "девят",
+    "десят",
+)
+_ORDINAL = re.compile(
+    rf"\b({'|'.join(_ORDINALS)})(?:ый|ий|ой|ая|яя|ое|ее|ую|юю|ого|его|ому|ему|ым|им|ом|ем|ье\w*|ью|ья)\b"
+    r"|\b(\d{1,2})-?(?:й|я|е|ю|го|му|м)\b|(?:\bномер|№) *(\d{1,2})\b|\b(\d{1,2}) по (?:счету|порядку)\b"
+)
+_TEACHER = (
+    r"\b(?:преподавател\w*|препод\w*|лектор\w*|кто\b.*(?:вед|провод|чит|принима|будет))"
+)
+
+
+def _minutes(token: str, part: str | None) -> int:
+    """Переводит время цифрами или словами в минуты от начала суток."""
+    hour, _, minute = token.partition(":")
+    hour = _HOUR_WORDS[hour] if hour in _HOUR_WORDS else int(hour)
+    minute = int(minute or 0)
+    if hour > 23 or minute > 59:
+        raise ValueError("Invalid clock time")
+    if part in ("вечера", "дня") and hour < 12:
+        hour += 12
+    if part == "ночи" and hour == 12:
+        hour = 0
+    return hour * 60 + minute
+
+
+def _period(q: str) -> tuple[int, int] | None:
+    """Различает диапазон и точное время начала занятия."""
+    if match := _INTERVAL.search(q):
+        start, end = (_minutes(match[i], match[3]) for i in (1, 2))
+        if end <= start:
+            raise ValueError("Invalid interval")
+        return start, end
+    if match := _BOUND.search(q):
+        value = _minutes(match[2], match[3])
+        return (0, value) if match[1] == "до" else (value, 1440)
+    if re.search(r"\b\d{1,2}:\d{2}\b", q):
+        return None
+    if re.search(r"\b(?:утром|утренн\w*)\b", q):
+        return 0, 720
+    if re.search(r"\b(?:днем|дневн\w*)\b", q):
+        return 720, 1080
+    if re.search(r"\bвечер\w*\b", q):
+        return 1080, 1440
+    return None
+
+
+def _overlaps(start: datetime, end: datetime, period: tuple[int, int]) -> bool:
+    """Считает касание границ двух интервалов свободным временем."""
+    return start.hour * 60 + start.minute < period[1] and (
+        end.date() > start.date() or end.hour * 60 + end.minute > period[0]
+    )
+
+
+def _gaps(
+    selected: list[tuple], now: datetime, period: tuple[int, int] | None
+) -> ScheduleResult:
     """Ищет промежутки между объединёнными интервалами, не учитывая ночь."""
     until = None
     windows = []
     for start, end, _ in selected:
         if until and start.date() == until.date() and start > max(until, now):
             length = int((start - until).total_seconds() // 60)
-            if length:
+            if length and (not period or _overlaps(until, start, period)):
                 windows.append(
                     f"{_day_text(start)}, {until:%H:%M}–{start:%H:%M} ({length} мин)"
                 )
@@ -300,42 +389,102 @@ def _gaps(selected: list[tuple], now: datetime) -> ScheduleResult:
         if windows
         else "В расписании не вижу предстоящих перерывов между занятиями."
     )
+    if period and selected and selected[0][0].date() == selected[-1][0].date():
+        conflict = any(_overlaps(start, end, period) for start, end, _ in selected)
+        text = (
+            ("В это время есть занятия." if conflict else "В это время занятий нет.")
+            + "\n"
+            + text
+        )
     return ScheduleResult(text, [], "get_breaks")
 
 
-def _subject(q: str, link: bool) -> list[str]:
-    """Извлекает ограничения по предмету из «экзамен по …» или «ссылку на …»."""
-    if match := re.search(r"\bпо\s+(?!расписани|времени|дат[ае]|календарю)", q):
-        q = q[match.end() :]
-    elif link and (match := re.search(LINK, q)):
-        q = q[match.end() :]
-    else:
-        return []
-    q = re.split(
-        rf"\b(?:завтра|сегодня|послезавтра|на следующ|на эт|{'|'.join(DAYS)}|за |сейчас|\d{{1,2}}(?:[:./]| (?:{'|'.join(MONTHS)})))",
-        q,
-    )[0]
-    q = re.sub(LESSON + "|" + EXAM + "|" + LINK, " ", q)
-    return re.findall(
-        r"[а-яa-z]{3,}|\d+",
-        re.sub(
-            r"\b(?:следующ|перв|ближайш|последн|онлайн|курс|предмет|дисциплин)\w*",
-            "",
-            q,
-        ),
+def _course_word(word: str, title: list[str]) -> bool:
+    """Сопоставляет падежные формы и сокращения, образованные из названия в календаре."""
+    if any(
+        w == word or len(word) >= 5 and w.startswith(word[: max(5, len(word) - 2)])
+        for w in title
+    ):
+        return True
+    if len(title) < 2 or not word.isalpha():
+        return False
+    if len(word) >= 2 and word == "".join(w[0] for w in title):
+        return True
+    return any(
+        len(word) >= 5 and word.startswith(a[:3] + b[:2])
+        for a, b in zip(title, title[1:])
     )
 
 
-def _matches(title: str, words: list[str]) -> bool:
-    """Сравнивает все слова названия, допуская падежные окончания и номер курса."""
-    tokens = re.findall(r"[а-яa-z]+|\d+", _normalize(title))
-    return all(
-        any(
-            t == w or (len(w) >= 5 and t.startswith(w[: max(5, len(w) - 2)]))
-            for t in tokens
-        )
+def _subject(q: str, link: bool, lessons: list[dict]) -> set[str] | None:
+    """Извлекает название курса из самого расписания независимо от позиции в вопросе."""
+    clean = _BOUND.sub(" ", _INTERVAL.sub(" ", _ORDINAL.sub(" ", q)))
+    clean = re.sub(
+        rf"\b(?:\d{{1,2}} (?:{'|'.join(MONTHS)})(?: 20\d\d)?|20\d\d-\d\d-\d\d|\d{{1,2}}[.:/]\d{{1,2}}(?:[./]20\d\d)?)\b",
+        " ",
+        clean,
+    )
+    clean = re.sub("|".join((LESSON, EXAM, CREDIT, CONTROL, LINK, SESSION)), " ", clean)
+    clean = re.sub(
+        rf"\b(?:{'|'.join(DAYS)}|времени|расписани\w*|порядку|счету|дат[ае]|календарю|"
+        r"завтра\w*|сегодня\w*|послезавтра\w*|утр\w*|вечер\w*|ближайш\w*|следующ\w*|"
+        r"перв\w*|последн\w*|онлайн|консультаци\w*|предмет\w*|курсу|дисциплин\w*|"
+        r"встреч\w*|трансляци\w*|подключени\w*|него|не[её]|нему|ней|эт[ауои]\w*)\b",
+        " ",
+        clean,
+    )
+    titles = {}
+    for lesson in lessons:
+        name = lesson["title"]
+        if name not in titles:
+            titles[name] = re.findall(r"[а-яa-z]{3,}|\d+", _normalize(name))
+    words = set(re.findall(r"[а-яa-z]{2,}|\d+", clean)) - {
+        "по",
+        "во",
+        "на",
+        "за",
+        "до",
+        "от",
+        "об",
+        "из",
+        "ли",
+        "со",
+        "то",
+        "не",
+    }
+    if not titles or not words:
+        return None
+    known = {
+        w
         for w in words
-    )
+        if not w.isdigit() and any(_course_word(w, t) for t in titles.values())
+    }
+    if not known:
+        # Не заменяем явно указанный неизвестный курс ближайшей произвольной парой.
+        if re.search(r"\bпо +[а-яa-z]{3,}", clean) or (
+            link
+            and not any(re.search(p, q) for p in (LESSON, EXAM, CREDIT, CONTROL))
+            and re.search(r"\bна +[а-яa-z]{3,}", clean)
+        ):
+            return set()
+        return None
+    # При явном названии проверяем и уточняющие слова. Сходства одного
+    # существительного недостаточно для выбора между смежными дисциплинами.
+    explicit = re.search(r"\bпо +([а-яa-z]{3,}(?: +[а-яa-z]{3,})*)", clean)
+    if explicit and explicit[1].split()[0] in known:
+        for term in explicit[1].split()[1:]:
+            if re.match(
+                r"^(?:где|когда|како|как|время|кто|будет|есть|сейчас|проход|ведет|провод|после|перед|через|мне|меня|пожалуйста|или|для|этой|недел|преподават|покаж|нуж|подскаж|числа|это)",
+                term,
+            ):
+                break
+            known.add(term)
+    known.update(w for w in words if w.isdigit())
+    return {
+        name
+        for name, tokens in titles.items()
+        if all(_course_word(w, tokens) for w in known)
+    }
 
 
 def query_schedule(
@@ -364,6 +513,9 @@ def query_schedule(
     link = bool(re.search(LINK, q))
     try:
         first_day, last_day = _dates(full_request, now.date())
+        period = _period(q)
+        if period:
+            relative = None
     except ValueError:
         return ScheduleResult(
             "Проверь дату занятия.", [], "get_breaks" if gaps else "get_schedule"
@@ -372,54 +524,77 @@ def query_schedule(
     session = bool(re.search(SESSION, q))
     if session:
         q = re.sub(rf"\bэкзаменационн\w* (?={SESSION})", "", q)
-    kinds = (EXAM, CONTROL, CREDIT, "лекци", "семинар", "консультаци")
-    kind = next((p for p in kinds if re.search(p, q)), EXAM if session else None)
+    kinds = [
+        p
+        for p in (EXAM, CONTROL, CREDIT, r"\bлекци", r"\bсеминар", r"\bконсультаци")
+        if re.search(p, q)
+    ]
+    if not kinds and session:
+        kinds = [EXAM]
     upcoming = bool(re.search(r"\b(?:ближайш|следующ\w*\b(?! недел))", q))
     selected = []
-    subject = _subject(q, link)
+    subjects = _subject(q, link, lessons) if not gaps else None
     current = bool(re.search(r"\b(?:сейчас|текущ\w* пар)", q))
-    hour = re.search(r"\b(\d{1,2}):(\d{2})\b", q)
+    hour = re.search(r"\b(\d{1,2}):(\d{2})\b", q) if not period else None
     for lesson in lessons:
         start = datetime.fromisoformat(lesson["start"]).astimezone(MOSCOW)
         end = datetime.fromisoformat(lesson["end"]).astimezone(MOSCOW)
         if first_day and not first_day <= start.date() <= last_day:
             continue
+        if gaps:
+            # При поиске окон учитываем все занятия дня, даже за пределами запроса.
+            selected.append((start, end, lesson))
+            continue
         if current and not start <= now < end:
             continue
         if upcoming and start < now:
             continue
-        if not gaps and (link or not first_day) and end <= now:
+        if (link or not first_day) and end <= now:
+            continue
+        if period and not _overlaps(start, end, period):
             continue
         if hour and (start.hour, start.minute) != (int(hour[1]), int(hour[2])):
             continue
-        if kind and not re.search(kind, _normalize(lesson["kind"])):
+        if kinds and not any(re.search(p, _normalize(lesson["kind"])) for p in kinds):
             continue
-        if subject and not _matches(lesson["title"], subject):
+        if subjects is not None and lesson["title"] not in subjects:
             continue
         selected.append((start, end, lesson))
     selected.sort(key=lambda row: row[0])
     if gaps:
-        return _gaps(selected, now)
+        return _gaps(selected, now, period)
     if not selected:
-        return ScheduleResult("Не нашёл подходящего занятия в расписании.", [])
+        when = (
+            f" на {_day_text(first_day)}" if first_day and first_day == last_day else ""
+        )
+        return ScheduleResult(f"Не нашёл подходящего занятия{when} в расписании.", [])
     last = bool(re.search(r"\bпоследн", q))
-    second = bool(re.search(r"\bвтор(?:ого|ой|ая|ую|ое|ому)\b", q))
-    first = upcoming or bool(re.search(r"\bперв", q))
-    if session and kind == EXAM:
+    position = None
+    if match := _ORDINAL.search(q):
+        position = (
+            _ORDINALS.index(match[1]) + 1
+            if match[1]
+            else int(match[2] or match[3] or match[4])
+        )
+    first = upcoming or position == 1
+    if session and kinds == [EXAM]:
         first = first or bool(re.search(SESSION_START, q))
         last = last or bool(re.search(SESSION_END, q))
         if first and last and not upcoming:
             edges = {selected[0][0], selected[-1][0]}
             selected = [row for row in selected if row[0] in edges]
             first = last = False
-    if relative and len(selected) > 1 and not (first or last or second):
+            position = None
+    if relative and len(selected) > 1 and not (first or last or position):
         return ScheduleResult(
             "Нашёл несколько подходящих занятий. Уточни предмет, дату или какое по счёту занятие выбрать.",
             [],
         )
-    if second and len(selected) < 2:
-        return ScheduleResult("В расписании только одно подходящее занятие.", [])
-    if link and not (first or last or second):
+    if position is not None and not 1 <= position <= len(selected):
+        return ScheduleResult(
+            "В расписании нет подходящего занятия с таким номером.", []
+        )
+    if link and not (first or last or position):
         selected = [
             row
             for row in selected
@@ -429,20 +604,29 @@ def query_schedule(
         relative
         or first
         or last
-        or second
+        or position
         or link
         or current
-        or re.search(r"\b(?:экзамен|зачет|лекция|семинар|контрольная|пара)\b", q)
+        or len(selected) == 1
+        or (
+            len(kinds) <= 1
+            and re.search(
+                r"\b(?:экзамен|зачет|лекция|семинар|консультация|контрольная|пара)\b", q
+            )
+        )
     )
     if single:
-        start, end, lesson = selected[-1 if last else 1 if second else 0]
+        start, end, lesson = selected[-1 if last else (position or 1) - 1]
         if sum(item[0] == start for item in selected) > 1:
             return ScheduleResult("В это время несколько занятий. Уточни предмет.", [])
+        selected = [(start, end, lesson)]
+    lines = []
+    for start, end, lesson in selected[:8]:
         label = lesson["kind"]
         if re.search(EXAM, _normalize(label)):
             if last:
                 label = "Последний экзамен"
-            elif second:
+            elif position == 2:
                 label = "Второй экзамен"
             elif first:
                 label = "Ближайший экзамен" if upcoming else "Первый экзамен"
@@ -451,17 +635,14 @@ def query_schedule(
             text += "\n" + lesson["room"]
         if lesson.get("teacher"):
             text += "\n" + lesson["teacher"]
+        elif re.search(_TEACHER, q):
+            text += "\nПреподаватель в расписании не указан."
         if link:
             text += (
                 "\nОткрой ссылку на занятие."
                 if lesson.get("url")
                 else "\nСсылка к занятию не прикреплена."
             )
-        return ScheduleResult(text, [lesson])
-    lines = [
-        f"{_day_text(start)}, {start:%H:%M}–{end:%H:%M} · {row['title']}"
-        for start, end, row in selected[:8]
-    ]
-    return ScheduleResult(
-        "Расписание\n" + "\n".join(lines), [row[2] for row in selected[:8]]
-    )
+        lines.append(text)
+    header = "" if single else "Расписание\n"
+    return ScheduleResult(header + "\n\n".join(lines), [row[2] for row in selected[:8]])

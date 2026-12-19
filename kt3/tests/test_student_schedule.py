@@ -269,6 +269,90 @@ class StudentScheduleTests(unittest.TestCase):
         self.assertNotIn("15:00", done.text)
 
 
+class CalendarQueries(unittest.TestCase):
+    """Проверяет время, предметы и доступные поля на отдельном календаре."""
+
+    def setUp(self):
+        """Перемешивает события, чтобы порядок зависел только от времени."""
+        self.now = datetime(2027, 3, 5, 6, tzinfo=MOSCOW)
+        self.rows = []
+        for hour, title, kind, room in (
+            (8, "Цифровая экономика 1", "Консультация", "A112"),
+            (10, "Цифровая экономика 2", "Консультация", "B415"),
+            (11, "Экономика города", "Семинар", "А202"),
+            (15, "Экономика города", "Лекция", "Б224"),
+            (18, "Аудит", "Рубежный контроль", "Онлайн"),
+            (20, "Социология", "Семинар", "Онлайн"),
+        ):
+            self.rows.append(
+                dict(
+                    title=title,
+                    kind=kind,
+                    room=room,
+                    start=self.now.replace(hour=hour).isoformat(),
+                    end=self.now.replace(hour=hour + 1).isoformat(),
+                )
+            )
+
+    def query(self, text):
+        """Возвращает события из неотсортированного расписания."""
+        return query_schedule(text, self.rows[::-1], self.now)
+
+    def test_title_and_type(self):
+        """Не путает номера курсов, падежи и мероприятия одного предмета."""
+        for text, expected in (
+            ("Цифровая экономика 2, консультация где?", [1]),
+            ("Где консультация по цифровой экономике 1 сегодня?", [0]),
+            ("Лекция и семинар по экономике города", [2, 3]),
+            ("Консультация по цифровой экономике 3", []),
+            ("Семинар социология", [5]),
+            ("Что сегодня по физике?", []),
+            ("Лекция по экономике промышленности", []),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    self.query(text).lessons, [self.rows[i] for i in expected]
+                )
+        self.assertIn(
+            "A112", self.query("Где консультация по цифровой экономике 1?").text
+        )
+
+    def test_period_and_order(self):
+        """Сравнивает интервалы с реальным временем занятий и распознаёт порядок."""
+        for text, expected in (
+            ("Что у меня вечером?", [4, 5]),
+            ("Занятия после семи вечера", [5]),
+            ("Расписание с 10:30 до 11:30", [1, 2]),
+            ("Пары 2027-03-05", [0, 1, 2, 3, 4, 5]),
+            ("Пятый урок", [4]),
+            ("3-я пара", [2]),
+            ("Какой семинар будет вторым?", [5]),
+            ("Урок № 4", [3]),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    self.query(text).lessons, [self.rows[i] for i in expected]
+                )
+
+    def test_fields(self):
+        """Не выдумывает отсутствующих сведений и показывает их после обновления."""
+        q = "Кто ведёт социологию?"
+        self.assertIn("не указан", self.query(q).text)
+        self.rows[-1]["teacher"] = "Петрова М. И."
+        self.assertIn("Петрова М. И.", self.query(q).text)
+        result = self.query("Есть линк на вечерний рубежный контроль?")
+        self.assertEqual(result.lessons, [self.rows[4]])
+        self.assertIn("не прикреплена", result.text)
+
+    def test_interval_conflicts(self):
+        """Частичное совпадение с занятием не считается свободным временем."""
+        result = self.query("Свободен ли я сегодня с 12 до 15?")
+        self.assertEqual(result.tool, "get_breaks")
+        self.assertIn("занятий нет", result.text)
+        self.assertIn("12:00–15:00", result.text)
+        self.assertIn("есть занятия", self.query("Окно с 14:30 до 15:10?").text)
+
+
 class ScheduleFileTests(unittest.TestCase):
     """Проверяет импорт файла преподавателя или календарного адаптера."""
 
