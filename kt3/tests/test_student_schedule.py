@@ -119,6 +119,45 @@ class StudentScheduleTests(unittest.TestCase):
                 self.assertEqual(result.lessons[0]["kind"], "Экзамен")
                 self.assertIn(f"2026-12-{day}", result.lessons[0]["start"])
 
+    def test_relative_command_date(self):
+        """Сохраняет дату занятия, даже если она стоит перед смещением напоминания."""
+        for text, expected in (
+            ("Напомни завтра за 15 минут до первой пары", "2026-12-15T11:10:00+03:00"),
+            (
+                "Напомни сегодня через час после последней пары",
+                "2026-12-14T16:20:00+03:00",
+            ),
+            (
+                "Напомни 15 декабря за 5 минут до последней пары",
+                "2026-12-15T19:40:00+03:00",
+            ),
+            ("Напомни за 15 минут до первой пары завтра", "2026-12-15T11:10:00+03:00"),
+        ):
+            with self.subTest(text=text):
+                result = query_schedule(text, self.lessons, NOW.replace(hour=9))
+                self.assertEqual([row["start"] for row in result.lessons], [expected])
+
+    def test_relative_command_needs_exact_event(self):
+        """Не выбирает произвольное событие для записи без достаточно точного условия."""
+        for text in (
+            "За день до экзамена",
+            "Напомни за день до экзамена в 10:00",
+            "Напомни завтра за час до пары",
+        ):
+            with self.subTest(text=text):
+                result = query_schedule(text, self.lessons, NOW)
+                self.assertFalse(result.lessons)
+                self.assertIn("Уточни", result.text)
+        for text, expected in (
+            ("Напомни за день до ближайшего экзамена", 24),
+            ("Напомни за день до экзамена по глубинному обучению", 25),
+            ("Напомни за день до экзамена 28 декабря", 28),
+        ):
+            with self.subTest(text=text):
+                result = query_schedule(text, self.lessons, NOW)
+                self.assertEqual(len(result.lessons), 1)
+                self.assertIn(f"2026-12-{expected}", result.lessons[0]["start"])
+
     def test_ongoing_and_next_lesson(self):
         """Во время занятия запрос «следующая» указывает на будущее событие."""
         during = NOW.replace(hour=13, minute=15)

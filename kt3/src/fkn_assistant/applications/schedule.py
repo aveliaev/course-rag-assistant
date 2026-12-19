@@ -340,7 +340,9 @@ def query_schedule(text: str, lessons: list[dict], now: datetime) -> ScheduleRes
         and not any(re.search(p, q) for p in (EXAM, CREDIT, CONTROL, LESSON, GAP, LINK))
     ):
         return ScheduleResult("Уточни, к какому занятию привязать напоминание.", [])
-    # При создании дедлайна время напоминания и текст задачи не относятся к занятию.
+    # Дата может стоять до «за 15 минут до пары». Предмет и время задачи
+    # не должны участвовать в поиске, а дата относится ко всей команде.
+    full_request = q
     relative = re.search(r"\b(?:до|перед|после)\s+(?!\d)", q)
     if relative and re.search(
         r"\b(?:за |дедлайн|напомн|добавь|запиши|запланируй|создай|поставь)", q
@@ -349,7 +351,7 @@ def query_schedule(text: str, lessons: list[dict], now: datetime) -> ScheduleRes
     now = now.astimezone(MOSCOW)
     gaps, link = bool(re.search(GAP, q)), bool(re.search(LINK, q))
     try:
-        first_day, last_day = _dates(q, now.date())
+        first_day, last_day = _dates(full_request, now.date())
     except ValueError:
         return ScheduleResult(
             "Проверь дату занятия.", [], "get_breaks" if gaps else "get_schedule"
@@ -387,6 +389,11 @@ def query_schedule(text: str, lessons: list[dict], now: datetime) -> ScheduleRes
     last = bool(re.search(r"\bпоследн", q))
     second = bool(re.search(r"\bвтор(?:ого|ой|ая|ую|ое|ому)\b", q))
     first = upcoming or bool(re.search(r"\bперв", q))
+    if relative and len(selected) > 1 and not (first or last or second):
+        return ScheduleResult(
+            "Нашёл несколько подходящих занятий. Уточни предмет, дату или какое по счёту занятие выбрать.",
+            [],
+        )
     if second and len(selected) < 2:
         return ScheduleResult("В расписании только одно подходящее занятие.", [])
     if link and not (first or last or second):
