@@ -11,7 +11,7 @@ from fkn_assistant.evaluation import judge_validation
 from fkn_assistant.evaluation.feedback import OUT, forms, metrics, rank, read
 from fkn_assistant.evaluation.judge_validation import scores
 from fkn_assistant.evaluation.prompt_versions import versions
-from fkn_assistant.rag import Search
+from fkn_assistant.retrieval.search import Search
 
 
 class FeedbackTests(unittest.TestCase):

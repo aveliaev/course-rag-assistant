@@ -5,7 +5,7 @@ import time
 
 from fkn_assistant.config import BASE, REPO
 from fkn_assistant.evaluation.dataset import snapshot
-from fkn_assistant.rag import Search, eq, period_for, qm
+from fkn_assistant.retrieval.search import Search, eq, period_for, qm
 
 
 def allowed(x):

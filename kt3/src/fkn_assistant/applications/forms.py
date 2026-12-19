@@ -12,8 +12,9 @@ from datetime import date, timedelta
 import psycopg
 from psycopg.types.json import Jsonb
 
+from fkn_assistant.applications.eligibility import can_apply
 from fkn_assistant.config import RESOURCES
-from fkn_assistant.eligibility import can_apply
+from fkn_assistant.responses import result
 
 RULES = json.loads((RESOURCES / "form_rules.json").read_text())
 DSN = os.environ.get(
@@ -84,19 +85,6 @@ def route_for(text):
 
 def english(text):
     return not bool(re.search("[а-яё]", text, re.I))
-
-
-def result(status, route, answer, fields=None, missing=(), invalid=(), **extra):
-    return dict(
-        status=status,
-        route=route,
-        answer=answer,
-        fields=fields or {},
-        missing_fields=list(missing),
-        invalid_fields=list(invalid),
-        citations=[],
-        **extra,
-    )
 
 
 def extract(route, text, now):

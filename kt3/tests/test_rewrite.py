@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 from fkn_assistant.model_client import ApiError, Completion, Deadline
 from fkn_assistant.rag import Rag
-from fkn_assistant.rewrite import rewrite
+from fkn_assistant.retrieval.rewrite import rewrite
 
 
 def completion(text):

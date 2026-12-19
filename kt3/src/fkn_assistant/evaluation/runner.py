@@ -254,11 +254,12 @@ def run(args):
         if args.variant != "rag-b0":
             raise SystemExit("Этот набор предназначен для rag-b0.")
         args.output.mkdir(parents=True, exist_ok=True)
-        from fkn_assistant.rag import Rag, Search
+        from fkn_assistant.rag import Rag
+        from fkn_assistant.retrieval.search import Search
 
         if args.dataset == "dialogues":
+            from fkn_assistant.applications.forms import RULES
             from fkn_assistant.evaluation.dialogues import scenarios
-            from fkn_assistant.forms import RULES
 
             result = scenarios(Rag(None, None), profiles["demo-student-001"])
             write_json(args.output / "dialogues.json", result)
@@ -275,7 +276,7 @@ def run(args):
                         name: digest((BASE / name).read_bytes())
                         for name in (
                             "src/fkn_assistant/evaluation/dialogues.py",
-                            "src/fkn_assistant/forms.py",
+                            "src/fkn_assistant/applications/forms.py",
                             "src/fkn_assistant/resources/form_rules.json",
                             "src/fkn_assistant/rag.py",
                             "infra/compose.yaml",
@@ -351,15 +352,19 @@ def run(args):
         elif args.variant == "rag-b0-reference":
             settings.update(rules=None, max_steps=4, history_enabled=False)
         elif args.variant == "rag-b1-rewrite":
-            from fkn_assistant import rewrite
+            from fkn_assistant.retrieval import rewrite
 
             settings.update(rules=None, max_steps=5, history_enabled=False,
                             rewrite_prompt=rewrite.PROMPT, rewrite_request_options=rewrite.OPTIONS,
                             rewrite_timeout=rewrite.TIMEOUT, rewrite_max_chars=rewrite.MAX_CHARS)
         elif args.variant == "rag-b1":
-            from fkn_assistant.planner import (
+            from fkn_assistant.applications.planner import (
                 INPUT_LIMIT,
+            )
+            from fkn_assistant.applications.planner import (
                 OPTIONS as PLAN_OPTIONS,
+            )
+            from fkn_assistant.applications.planner import (
                 PROMPT as PLAN_PROMPT,
             )
 
@@ -416,12 +421,13 @@ def execute(args, jobs, profiles, review, settings):
     )
     rag = None
     if pending and args.variant in RAG_VARIANTS:
-        from fkn_assistant.rag import Rag, Search
+        from fkn_assistant.rag import Rag
+        from fkn_assistant.retrieval.search import Search
 
         search = Search(args.repo)
         threshold = settings["retrieval_calibration"]["threshold"]
         if args.variant == "search-only":
-            from fkn_assistant.search_only import SearchOnly
+            from fkn_assistant.evaluation.search_only import SearchOnly
 
             rag = SearchOnly(search, threshold)
         else:

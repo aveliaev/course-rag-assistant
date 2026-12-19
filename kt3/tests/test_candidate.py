@@ -1,11 +1,11 @@
 import unittest
 from datetime import datetime
 
-from fkn_assistant.answer_policy import select_evidence
-from fkn_assistant.eligibility import can_apply
-from fkn_assistant.forms import extract
+from fkn_assistant.applications.eligibility import can_apply
+from fkn_assistant.applications.forms import extract
 from fkn_assistant.rag_answer import RagAnswer, normalize_reply
-from fkn_assistant.ranking import rerank
+from fkn_assistant.retrieval.answer_policy import select_evidence
+from fkn_assistant.retrieval.ranking import rerank
 
 
 class CandidateTests(unittest.TestCase):

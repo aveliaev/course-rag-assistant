@@ -6,7 +6,8 @@ from fkn_assistant.config import BASE, REPO, RESOURCES
 from fkn_assistant.evaluation.dataset import snapshot
 from fkn_assistant.evaluation.probe import allowed
 from fkn_assistant.providers.gigachat import GigaChat
-from fkn_assistant.rag import Rag, Search
+from fkn_assistant.rag import Rag
+from fkn_assistant.retrieval.search import Search
 
 
 def main():

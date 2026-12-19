@@ -7,8 +7,8 @@ from unittest.mock import patch
 import httpx
 from pydantic import ValidationError
 
+from fkn_assistant.applications.forms import Sandbox
 from fkn_assistant.config import RESOURCES
-from fkn_assistant.forms import Sandbox
 from fkn_assistant.model_client import ApiError, Completion, Deadline
 from fkn_assistant.providers.gigachat import GigaChat
 from fkn_assistant.rag import OPTIONS, Rag

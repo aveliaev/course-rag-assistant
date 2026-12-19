@@ -1,10 +1,10 @@
 """Versioned dev fixtures and deterministic evaluation sampling."""
 
 import json
-import subprocess
 from hashlib import sha256
 
-DATA_COMMIT = "6c56bcbcf06f6cba296bb9674a43bf6739887cc0"
+from fkn_assistant.snapshot import DATA_COMMIT as DATA_COMMIT
+from fkn_assistant.snapshot import snapshot as snapshot
 
 FORM_CONTEXT = {
     "temp_pass": ("full_name", "study_group"),
@@ -28,12 +28,6 @@ def write_json(path, value):
         json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     temp.replace(path)
-
-
-def snapshot(repository, filename):
-    return subprocess.check_output(
-        ["git", "-C", str(repository), "show", f"{DATA_COMMIT}:KT-2/{filename}"]
-    )
 
 
 def fixed_sample(cases, count, minimum_forms=False):

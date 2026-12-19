@@ -3,12 +3,13 @@ import unittest
 from unittest.mock import Mock
 from uuid import uuid4
 
+from fkn_assistant.api.mobile import MobileGateway, source_link
+from fkn_assistant.applications.forms import with_rules
 from fkn_assistant.config import PROFILE_CONTEXT
-from fkn_assistant.forms import result, with_rules
-from fkn_assistant.mobile_api import MobileGateway, source_link
 from fkn_assistant.model_client import Completion
 from fkn_assistant.providers.gigachat import MODEL
 from fkn_assistant.rag import Rag
+from fkn_assistant.responses import result
 
 
 class MobileTests(unittest.TestCase):

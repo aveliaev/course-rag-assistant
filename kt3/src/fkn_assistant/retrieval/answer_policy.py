@@ -2,10 +2,10 @@
 
 import re
 
-from fkn_assistant.course_context import CHOICE, TRACK, decide, suitable
 from fkn_assistant.decisions import note
-from fkn_assistant.forms import result
-from fkn_assistant.ranking import expand, is_course, stems, title_terms
+from fkn_assistant.responses import result
+from fkn_assistant.retrieval.course_context import CHOICE, TRACK, decide, suitable
+from fkn_assistant.retrieval.ranking import expand, is_course, stems, title_terms
 
 
 def select_evidence(query, period, linked, hits, en):

@@ -11,9 +11,9 @@ from collections import Counter
 from fkn_assistant.config import BASE, REPO
 from fkn_assistant.evaluation.dataset import digest, snapshot
 from fkn_assistant.evaluation.probe import allowed
+from fkn_assistant.evaluation.search_only import SearchOnly
 from fkn_assistant.rag import Steps
-from fkn_assistant.rewrite import PROTECTED, recipient_roles
-from fkn_assistant.search_only import SearchOnly
+from fkn_assistant.retrieval.rewrite import PROTECTED, recipient_roles
 
 E = BASE / "evidence"
 OUT = E / "feedback"

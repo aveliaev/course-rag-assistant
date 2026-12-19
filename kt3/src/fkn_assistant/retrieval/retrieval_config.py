@@ -19,7 +19,7 @@ def search_fingerprint() -> str:
         "sparse",
     }
     retrieval_nodes = []
-    for filename in ("rag.py", "index.py"):
+    for filename in ("retrieval/search.py", "index.py"):
         for node in ast.parse((PACKAGE / filename).read_text()).body:
             if isinstance(node, ast.Assign):
                 names = {t.id for t in node.targets if isinstance(t, ast.Name)}

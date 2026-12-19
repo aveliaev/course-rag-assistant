@@ -5,10 +5,10 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+from fkn_assistant.applications.forms import RULES, route_for
+from fkn_assistant.applications.planner import PROMPT
 from fkn_assistant.evaluation import runner
-from fkn_assistant.forms import RULES, route_for
 from fkn_assistant.model_client import Completion
-from fkn_assistant.planner import PROMPT
 
 
 class FixtureClient:

@@ -40,12 +40,14 @@ FORMAT = "fkn-replay/1"
 SECRET_KEYS = {"confirmation", "token", "authorization", "password", "secret", "credentials", "api_key"}
 CODE_FILES = (
     "rag.py",
-    "answer_policy.py",
-    "course_context.py",
-    "forms.py",
+    "responses.py",
+    "retrieval/search.py",
+    "retrieval/answer_policy.py",
+    "retrieval/course_context.py",
+    "applications/forms.py",
     "rag_answer.py",
     "decisions.py",
-    "ranking.py",
+    "retrieval/ranking.py",
     "resources/grounded_prompt.txt",
     "resources/rag_prompt.txt",
 )
@@ -470,15 +472,17 @@ def record_script(out, script, repo=None):
     """Record a synthetic dialogue with the real search, GigaChat and PostgreSQL."""
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
 
     from fkn_assistant.config import REPO, RESOURCES
-    from fkn_assistant.course_search import CourseSearch
     from fkn_assistant.evaluation.dataset import snapshot
     from fkn_assistant.evaluation.observation import Observed, traced_turn
     from fkn_assistant.providers.gigachat import GigaChat
     from fkn_assistant.rag import Rag
-    from fkn_assistant.retrieval_config import calibration
+    from fkn_assistant.retrieval.course_search import CourseSearch
+    from fkn_assistant.retrieval.retrieval_config import calibration
 
     repo = repo or REPO
     spec = json.loads(Path(script).read_text(encoding="utf-8"))

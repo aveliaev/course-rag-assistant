@@ -9,9 +9,9 @@ from pathlib import Path
 import psycopg
 
 from fkn_assistant.evaluation import replay as rp
-from fkn_assistant.forms import result
 from fkn_assistant.model_client import ApiError, Completion
 from fkn_assistant.rag import Rag
+from fkn_assistant.responses import result
 
 PROFILE = {
     "id": "demo-student-001",
@@ -220,7 +220,7 @@ class PostgresReplayTests(unittest.TestCase):
     """The real sandbox store: replay must not touch PostgreSQL or add an application."""
 
     def setUp(self):
-        from fkn_assistant.forms import Sandbox
+        from fkn_assistant.applications.forms import Sandbox
 
         try:
             self.sandbox = Sandbox()
@@ -274,7 +274,9 @@ class TraceReasonTests(unittest.TestCase):
     def test_turn_span_wraps_only_the_app(self):
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
 
         from fkn_assistant.evaluation.observation import Observed, traced_turn
 

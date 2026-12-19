@@ -6,13 +6,13 @@ from datetime import datetime, timedelta
 from http.server import HTTPServer
 
 import httpx
-
-from fkn_assistant.forms import Sandbox
-from fkn_assistant.model_client import Completion
-from fkn_assistant.rag import Rag
-from fkn_assistant.sandbox_api import Gateway, handler_for
 from test_b0 import SearchFixture
 
+from fkn_assistant.api.http import handler_for
+from fkn_assistant.api.sandbox import Gateway
+from fkn_assistant.applications.forms import Sandbox
+from fkn_assistant.model_client import Completion
+from fkn_assistant.rag import Rag
 
 NOW = datetime.fromisoformat("2026-10-27T10:00:00+03:00")
 

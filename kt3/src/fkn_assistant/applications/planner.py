@@ -6,8 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from fkn_assistant.applications.forms import RULES, extract
 from fkn_assistant.config import RESOURCES
-from fkn_assistant.forms import RULES, extract
 from fkn_assistant.model_client import ApiError
 from fkn_assistant.providers.gigachat import MODEL
 

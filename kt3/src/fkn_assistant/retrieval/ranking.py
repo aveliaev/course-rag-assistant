@@ -2,7 +2,7 @@
 
 import re
 
-from fkn_assistant.course_context import SIGNAL
+from fkn_assistant.retrieval.course_context import SIGNAL
 
 ACADEMIC = re.compile(
     r"формул|оценива|как счита|весит|вес у|накоплен|блокир|graded|grading|homework|weight|toward the grade|модул|коллоквиум|теорвер|матан|аисд|дискре|промежуточн.*аттестац",

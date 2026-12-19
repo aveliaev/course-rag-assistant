@@ -2,13 +2,13 @@
 
 import json
 
+from fkn_assistant.applications.forms import RULES, rule_reference
 from fkn_assistant.config import BASE, PACKAGE
 from fkn_assistant.evaluation.dataset import FORM_CONTEXT, fixed_sample, write_json
-from fkn_assistant.forms import RULES, rule_reference
 from fkn_assistant.index import MANIFEST, checksum
 from fkn_assistant.rag import OPTIONS, PROMPT
 from fkn_assistant.rag_answer import RagAnswer
-from fkn_assistant.retrieval_config import calibration, search_fingerprint
+from fkn_assistant.retrieval.retrieval_config import calibration, search_fingerprint
 
 
 def settings(repo):
@@ -42,7 +42,7 @@ def settings(repo):
 
 
 def calibrate(search, cases, profiles):
-    from fkn_assistant.rag import period_for
+    from fkn_assistant.retrieval.search import period_for
 
     rows = []
     for case in fixed_sample(cases, 20):

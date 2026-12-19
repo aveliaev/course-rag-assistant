@@ -2,8 +2,14 @@
 
 from qdrant_client import models as qm
 
-from fkn_assistant.rag import Search, eq
-from fkn_assistant.ranking import expand, is_course, rerank, stems, title_terms
+from fkn_assistant.retrieval.ranking import (
+    expand,
+    is_course,
+    rerank,
+    stems,
+    title_terms,
+)
+from fkn_assistant.retrieval.search import Search, eq
 
 
 class CourseSearch(Search):

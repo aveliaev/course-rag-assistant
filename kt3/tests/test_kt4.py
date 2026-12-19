@@ -1,7 +1,7 @@
 import unittest
 
-from fkn_assistant.course_context import decide, resolve, suitable
-from fkn_assistant.rag import period_for
+from fkn_assistant.retrieval.course_context import decide, resolve, suitable
+from fkn_assistant.retrieval.search import period_for
 
 
 class ContextTests(unittest.TestCase):

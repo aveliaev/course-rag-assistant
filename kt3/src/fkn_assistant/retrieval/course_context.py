@@ -3,7 +3,7 @@
 import re
 
 from fkn_assistant.decisions import note
-from fkn_assistant.forms import result
+from fkn_assistant.responses import result
 
 SIGNAL = re.compile(
     r"формул|оценк|оценива|сколько весит|вес у|grading|graded|grade|аттестац|экзамен",

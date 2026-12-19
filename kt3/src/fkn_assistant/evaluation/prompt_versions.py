@@ -7,9 +7,11 @@ from urllib.parse import urlparse
 
 import httpx
 
-from fkn_assistant import planner, rag, rewrite
+from fkn_assistant import rag
+from fkn_assistant.applications import planner
 from fkn_assistant.config import BASE
 from fkn_assistant.evaluation.dataset import digest
+from fkn_assistant.retrieval import rewrite
 
 
 def versions(client=None):

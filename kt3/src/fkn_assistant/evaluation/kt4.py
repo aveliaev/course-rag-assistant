@@ -15,14 +15,15 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from fkn_assistant.config import BASE, PACKAGE, REPO, RESOURCES
-from fkn_assistant.course_search import CourseSearch
 from fkn_assistant.evaluation.dataset import digest, snapshot, write_json
 from fkn_assistant.evaluation.observation import Observed, first_token, traced_turn
 from fkn_assistant.evaluation.rag_eval import attempt
 from fkn_assistant.providers.gigachat import ApiError
 from fkn_assistant.providers.streaming import Stream
-from fkn_assistant.rag import FINAL_PROMPT, OPTIONS, PROMPT, Rag, Search
-from fkn_assistant.retrieval_config import calibration
+from fkn_assistant.rag import FINAL_PROMPT, OPTIONS, PROMPT, Rag
+from fkn_assistant.retrieval.course_search import CourseSearch
+from fkn_assistant.retrieval.retrieval_config import calibration
+from fkn_assistant.retrieval.search import Search
 
 local = threading.local()
 

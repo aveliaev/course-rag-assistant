@@ -1,7 +1,7 @@
 """Reference variant with the same filters and forms, using a source excerpt as the answer."""
 
-from fkn_assistant.forms import result
 from fkn_assistant.rag import Rag
+from fkn_assistant.responses import result
 
 
 class SearchOnly(Rag):
