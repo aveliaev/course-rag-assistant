@@ -4,6 +4,8 @@ import SwiftUI
 struct ScreenHeader: View {
     let title: String
     var actionIcon: String? = nil
+    var actionLabel = ""
+    var action: (() -> Void)? = nil
 
     /// Центрирует заголовок независимо от наличия кнопки справа.
     var body: some View {
@@ -14,7 +16,7 @@ struct ScreenHeader: View {
             if let actionIcon {
                 HStack {
                     Spacer()
-                    Button {} label: {
+                    Button(action: action ?? {}) {
                         Image(systemName: actionIcon)
                             .font(.system(size: 21, weight: .semibold))
                             .foregroundStyle(HSETheme.blue)
@@ -23,6 +25,8 @@ struct ScreenHeader: View {
                             .clipShape(Circle())
                             .shadow(color: Color.black.opacity(0.05), radius: 10, y: 4)
                     }
+                    .accessibilityLabel(actionLabel.isEmpty ? actionIcon : actionLabel)
+                    .disabled(action == nil)
                 }
             }
         }

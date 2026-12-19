@@ -23,7 +23,7 @@ from fkn_assistant.config import CACHE, REPO
 
 # The format ID describes chunking and embedding semantics. Keep it stable when
 # relocating files. Bump it when the index representation or extraction changes.
-INDEX_FORMAT = "695fb2c743791f3ec8399affc240a11c1509f178f4a62602dca458242b6f6b20"
+INDEX_FORMAT = "da351db9354669156ae9be697b7bdc58fef9761c7b55e0c49a54221a7528e426"
 REV = "1ec9243030a27d1a115d5c340572074c125b58b2"
 ARTIFACTS = {
     "tokenizer.json": "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626",
@@ -126,6 +126,28 @@ def sparse(text, average=None):
     return qm.SparseVector(indices=indices, values=weights)
 
 
+def _docx_heading(paragraph):
+    """Распознаёт структурный заголовок Word даже в обычном или списочном абзаце.
+
+    Уровень структуры абзаца важнее уровня его стиля. Значения 0–8 задают
+    заголовки, 9 явно возвращает обычный текст. Нумерация списка независима.
+    """
+    level = paragraph._p.xpath("./w:pPr/w:outlineLvl/@w:val")
+    if level:
+        return bool(re.fullmatch("[0-8]", level[0]))
+    style = paragraph.style
+    seen = set()
+    while style is not None and style.style_id not in seen:
+        seen.add(style.style_id)
+        level = style.element.xpath("./w:pPr/w:outlineLvl/@w:val")
+        if level:
+            return bool(re.fullmatch("[0-8]", level[0]))
+        if re.fullmatch(r"Heading [1-9]", style.name or "", re.I):
+            return True
+        style = style.base_style
+    return False
+
+
 def sections(path, row):
     """Извлекает из файла реестра пары из обозначения раздела и его текста."""
     title = row["short_title"] or row["title"]
@@ -162,13 +184,14 @@ def sections(path, row):
                     )
                 continue
             line = item.text.strip()
+            if not line:
+                continue
             clause = re.match(r"^(\d+(?:\.\d+)*[.)])\s+", line)
-            if clause or (item.style and item.style.name.startswith("Heading")):
+            if clause or _docx_heading(item):
                 if body:
                     yield heading, "\n".join(body)
                 heading, body = clause[1] if clause else line[:160], []
-            if line:
-                body.append(line)
+            body.append(line)
         if body:
             yield heading, "\n".join(body)
     elif path.suffix == ".xlsx":
@@ -326,6 +349,7 @@ def build(repo):
         raise RuntimeError("Incomplete Qdrant index")
     manifest = dict(
         collection=name,
+        index_format=INDEX_FORMAT,
         registry_sha256=registry_hash,
         encoder=REV,
         encoder_files=ARTIFACTS,

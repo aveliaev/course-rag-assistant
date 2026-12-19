@@ -37,6 +37,10 @@ NUMBERS = {
     "zero": 0,
 }
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
+_COPIES = re.compile(
+    rf"(?<!\w)(-?\d+|{'|'.join(NUMBERS)})\s+"
+    r"(?:(?:бумажн|электронн|заверенн)\w*\s+)?(?:экземпляр\w*|копи\w*|cop(?:y|ies))\b"
+)
 LABELS = {
     "building": ("корпус", "building"),
     "reason": ("причину", "reason"),
@@ -91,6 +95,29 @@ def english(text):
     return not bool(re.search("[а-яё]", text, re.I))
 
 
+def _purpose(text):
+    """Отделяет адресата справки от формата, количества и языка в свободной фразе."""
+    if "по месту требования" in text:
+        return "по месту требования"
+    match = re.search(r"\b(?:цель\s*[:—-]\s*|для\s+)([^.,;!?]+)", text)
+    if match:
+        target = _COPIES.split(match[1], maxsplit=1)[0]
+        target = re.split(
+            r"\s+(?:на\s+(?:английск|русск)|(?:в\s+)?(?:бумажн|электронн)|"
+            r"справк[уаие]|пожалуйста|(?:нужн|оформ|подготов|сдела)\w*\b)",
+            target,
+            maxsplit=1,
+        )[0].strip()
+        if target:
+            return "для " + target
+    address = re.search(
+        r"\bв\s+(?!(?:бумажн|электронн|цифров|печатн|формат|виде|количеств|двух|тр[её]х))"
+        r"[а-яё][^.,;!?]*?(?=$|[,.;!?]|\s+(?:на\s+(?:английск|русск)|в\s+(?:бумажн|электронн)|пожалуйста))",
+        text,
+    )
+    return address[0].strip() if address else None
+
+
 def extract(route, text, now):
     """Извлекает только распознанные поля выбранной формы и вычисляет относительные даты от now."""
     s = text.lower()
@@ -114,7 +141,9 @@ def extract(route, text, now):
         match = re.search(r"\bdemo_[a-z0-9]+\b", s)
         if match:
             values["building"] = match[0].upper()
-        if re.search(r"забы[лв]|forgot", s):
+        if re.search(
+            r"забы[лв]|forgot|оставил[аи]?\s+(?:свой |свою )?(?:пропуск|карт\w*)", s
+        ):
             values["reason"] = "forgot"
         if re.search(r"потеря|утеря|lost", s):
             values["reason"] = "lost"
@@ -133,12 +162,9 @@ def extract(route, text, now):
         ):
             if re.search(pattern, s):
                 values[key] = val
-        purpose = re.search(r"(?:цель\s*[:—-]\s*|для\s+)([^.,;!?]+)", s)
-        if purpose and "purpose" not in values:
-            values["purpose"] = "для " + purpose[1].strip()
-        copies = re.search(
-            r"\b(-?\d+|" + "|".join(NUMBERS) + r")\s+(?:экземпляр|копи|cop(?:y|ies))", s
-        )
+        if purpose := _purpose(s):
+            values.setdefault("purpose", purpose)
+        copies = _COPIES.search(s)
         if copies:
             raw = copies[1]
             values["copies"] = NUMBERS[raw] if raw in NUMBERS else int(raw)
@@ -257,6 +283,7 @@ class Sandbox:
         fail_submit=False,
         deadline=None,
         interpretation=None,
+        target_route=None,
     ):
         """Обрабатывает событие кнопки или дополняет черновик значениями из реплики и профиля.
 
@@ -266,6 +293,11 @@ class Sandbox:
         owner = str(profile["id"])
         if key[2] != owner or not profile.get("is_synthetic"):
             raise ValueError("untrusted_identity")
+        # В мобильном плане независимые вопросы не дополняют последнюю открытую форму.
+        if not button and target_route == "rag_answer":
+            return None
+        if target_route not in (None, "enrollment_certificate", "temp_pass"):
+            raise ValueError("unknown_form_route")
         with self.action_transaction(deadline):
             self.execute(
                 "forms",
@@ -295,17 +327,21 @@ class Sandbox:
                     (*key, str(button.get("draft_id", ""))),
                 ).fetchone()
             else:
+                if target_route:
+                    select += " and route=%s"
                 row = self.execute(
                     "forms",
                     deadline,
                     select + " order by seq desc limit 1 for update",
-                    key,
+                    (*key, target_route) if target_route else key,
                 ).fetchone()
             if button:
                 if button.get("action") == "confirm" and not can_apply(profile, text):
                     return result("refuse", "rag_answer", "Подтверждение недоступно.")
                 return self.button(key, row, now, button, fail_submit, deadline)
-            route = route_for(text) if interpretation is None else interpretation.route
+            route = target_route or (
+                route_for(text) if interpretation is None else interpretation.route
+            )
             if (
                 row
                 and row[4] in ("clarify", "draft_ready")

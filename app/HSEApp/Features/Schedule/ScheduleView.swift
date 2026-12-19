@@ -9,30 +9,75 @@ struct ScheduleView: View {
         ("Карьера", "StoryCareer")
     ]
 
-    /// Размещает горизонтальную ленту новостей над расписанием по дням.
-    var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 22) {
-                ScreenHeader(title: "Расписание", actionIcon: "calendar")
+    @ObservedObject var agenda: StudentAgenda
+    @State private var choosingDay = false
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(stories.indices, id: \.self) { index in
-                            StoryCard(title: stories[index].0, image: stories[index].1)
+    /// Группирует занятия по местной дате начала, сохраняя порядок пар внутри дня.
+    private var schedule: [Date: [StudentLesson]] {
+        let lessons = agenda.overview?.lessons.sorted { $0.start < $1.start } ?? []
+        return Dictionary(grouping: lessons) { StudentClock.calendar.startOfDay(for: $0.start) }
+    }
+
+    /// Показывает доступные дни и позволяет перейти к нужной дате из календаря.
+    var body: some View {
+        let groups = schedule
+        let days = groups.keys.sorted()
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                LazyVStack(spacing: 16) {
+                    ScreenHeader(title: "Расписание", actionIcon: "calendar", actionLabel: "Выбрать день") {
+                        choosingDay = true
+                    }
+                    .disabled(days.isEmpty)
+                    news
+                    AgendaStatus(agenda: agenda, schedule: true).padding(.horizontal, 16)
+                    if let overview = agenda.overview {
+                        if !days.isEmpty {
+                            Text(overview.demo ? "Учебное расписание · МСК" : "Московское время")
+                                .font(.caption.weight(.medium)).foregroundStyle(HSETheme.secondary)
+                            ForEach(days, id: \.self) { day in
+                                DayCard(day: day, lessons: groups[day] ?? [])
+                                    .padding(.horizontal, 16).id(day)
+                            }
+                        } else if overview.scheduleError == nil {
+                            ContentUnavailableView("Занятий пока нет", systemImage: "calendar")
                         }
                     }
-                    .padding(.horizontal, 9)
                 }
-
-                VStack(spacing: 16) {
-                    DayCard(day: "СРЕДА, 14 ОКТЯБРЯ")
-                    LessonsCard()
-                    ExtraDayCard()
-                }
-                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
-            .padding(.top, 0)
-            .padding(.bottom, 24)
+            .sheet(isPresented: $choosingDay) {
+                NavigationStack {
+                    List(days, id: \.self) { day in
+                        Button(day.formatted(StudentClock.day).capitalized) {
+                            choosingDay = false
+                            proxy.scrollTo(day, anchor: .top)
+                        }
+                    }
+                    .navigationTitle("Перейти к дате")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Закрыть") { choosingDay = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+            }
+        }
+        .task { await agenda.refresh() }
+        .refreshable { await agenda.refresh() }
+    }
+
+    /// Сохраняет горизонтальную ленту новостей над календарём.
+    private var news: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(stories.indices, id: \.self) { index in
+                    StoryCard(title: stories[index].0, image: stories[index].1)
+                }
+            }
+            .padding(.horizontal, 9)
         }
     }
 }
@@ -50,8 +95,8 @@ private struct StoryCard: View {
             Text(title.uppercased())
                 .font(.system(size: 9.5, weight: .heavy, design: .rounded))
                 .lineLimit(2)
-            .foregroundStyle(.white)
-            .padding(10)
+                .foregroundStyle(.white)
+                .padding(10)
         }
         .frame(width: 88, height: 112)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -59,35 +104,22 @@ private struct StoryCard: View {
     }
 }
 
-/// Сводка и занятия дополнительного дня расписания.
-private struct ExtraDayCard: View {
-    /// Отображает число занятий и сведения о парах в пятницу.
+/// Занятия одного дня с общим заголовком и разделителями.
+private struct DayCard: View {
+    let day: Date
+    let lessons: [StudentLesson]
+
+    /// Показывает полную дату и все пары, включая совпадающие по времени.
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("ПЯТНИЦА, 16 ОКТЯБРЯ").font(.system(size: 16, weight: .bold))
-                Spacer()
-                Text("2 пары").font(.caption.weight(.semibold)).foregroundStyle(HSETheme.blue)
+            Text(day.formatted(StudentClock.day).uppercased())
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(HSETheme.secondary)
+                .padding(.bottom, 20)
+            ForEach(lessons.indices, id: \.self) { index in
+                if index > 0 { Divider().padding(.vertical, 18) }
+                LessonRow(lesson: lessons[index])
             }
-            .foregroundStyle(HSETheme.secondary)
-            .padding(.bottom, 20)
-            LessonRow(number: "1", type: "Лекция", time: "10:30–11:50", title: "Алгоритмы и структуры данных", teacher: "Кузнецов Андрей Сергеевич", room: "R502, Покровский б-р, д.11")
-            Divider().padding(.vertical, 18)
-            LessonRow(number: "4", type: "Семинар", time: "15:40–17:00", title: "Математический анализ", teacher: "Орлова Мария Игоревна", room: "Онлайн · Zoom")
-        }
-        .padding(22)
-        .hseCard()
-    }
-}
-
-/// Дата и пустое состояние дня без занятий.
-private struct DayCard: View {
-    let day: String
-    /// Показывает дату и сообщение об отсутствии занятий.
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text(day).font(.system(size: 16, weight: .bold)).foregroundStyle(HSETheme.secondary)
-            Text("В этот день пар нет").font(.system(size: 17, weight: .medium)).foregroundStyle(HSETheme.secondary)
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -95,51 +127,39 @@ private struct DayCard: View {
     }
 }
 
-/// Группа занятий под общим заголовком даты.
-private struct LessonsCard: View {
-    /// Выводит список занятий четверга с разделителями.
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("ЧЕТВЕРГ, 15 ОКТЯБРЯ")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(HSETheme.secondary)
-                .padding(.bottom, 20)
-            LessonRow(number: "2", type: "Лекция", time: "12:10–13:30")
-            Divider().padding(.vertical, 18)
-            LessonRow(number: "3", type: "Семинар", time: "14:00–15:20")
-        }
-        .padding(22)
-        .hseCard()
-    }
-}
-
-/// Номер пары, вид занятия, время, дисциплина и место проведения.
+/// Вид занятия, время, дисциплина и место проведения.
 private struct LessonRow: View {
-    let number: String
-    let type: String
-    let time: String
-    var title = "Анализ рынков и конкурентоспособности (рус)"
-    var teacher = "Калмычкова Елена Николаевна"
-    var room = "R308, Покровский б-р, д.11"
+    let lesson: StudentLesson
 
-    /// Группирует номер, тип занятия и время над названием дисциплины и аудиторией.
+    /// Отображает ссылку для подключения именно к этому занятию.
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(number).fontWeight(.bold).frame(width: 28, height: 25).background(HSETheme.blue.opacity(0.08)).clipShape(Capsule())
-                Text(type).fontWeight(.semibold)
+            HStack(alignment: .firstTextBaseline) {
+                Text(lesson.kind)
+                    .foregroundStyle(lesson.kind == "Экзамен" ? Color.orange : HSETheme.secondary)
                 Spacer()
-                Text(time).fontWeight(.semibold)
+                Text("\(lesson.start.formatted(StudentClock.time))–\(lesson.end.formatted(StudentClock.time))")
+                    .foregroundStyle(HSETheme.secondary).monospacedDigit().fixedSize()
             }
-            .foregroundStyle(HSETheme.secondary)
-            Text(title)
+            .font(.subheadline.weight(.semibold))
+            Text(lesson.title)
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(HSETheme.ink)
-            Label(teacher, systemImage: "person.crop.circle.fill")
-                .font(.subheadline.weight(.medium))
-            Text(room)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(HSETheme.secondary)
+            if !lesson.teacher.isEmpty {
+                Label(lesson.teacher, systemImage: "person.crop.circle.fill")
+                    .font(.subheadline.weight(.medium))
+            }
+            if !lesson.room.isEmpty {
+                Text(lesson.room)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(HSETheme.secondary)
+            }
+            if let url = lesson.meeting {
+                Link(destination: url) {
+                    Label("Подключиться", systemImage: "video.fill").font(.subheadline.bold())
+                }
+                .buttonStyle(.bordered)
+            }
         }
     }
 }

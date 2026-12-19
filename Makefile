@@ -1,7 +1,7 @@
 PYTHON ?= python3
 SERVER_PYTHON ?= kt3/.venv/bin/python
 
-.PHONY: check test ios
+.PHONY: check test ios ios-tools
 
 # Быстрые проверки исходников и опубликованных метрик без API и базы данных.
 check:
@@ -16,3 +16,7 @@ test: check
 # Сборка и запуск чата на одном уже загруженном симуляторе iPhone.
 ios:
 	$(SERVER_PYTHON) app/run_chat.py
+
+# Локальные действия с PostgreSQL без индекса Qdrant и ключа GigaChat.
+ios-tools:
+	$(SERVER_PYTHON) app/run_chat.py --tools-only

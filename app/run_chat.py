@@ -1,5 +1,6 @@
 """Run the local Final RAG and an isolated copy of HSE App on one booted iPhone."""
 
+import argparse
 import json
 import os
 import secrets
@@ -17,8 +18,13 @@ def main():
 
     Ключ GigaChat получает только сервер. В симулятор передаётся независимый
     токен локального API, действующий до остановки процесса."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--tools-only", action="store_true", help="Запустить без Qdrant и GigaChat"
+    )
+    args = parser.parse_args()
     key = os.environ.pop("GIGACHAT_CREDENTIALS", None)
-    if not key and not (ROOT / ".env").is_file():
+    if not args.tools_only and not key and not (ROOT / ".env").is_file():
         sys.exit("Задай GIGACHAT_CREDENTIALS в окружении или в .env в корне проекта.")
     devices = json.loads(
         subprocess.check_output(
@@ -39,10 +45,13 @@ def main():
     server_env = dict(
         os.environ, KT3_MOBILE_TOKEN=token, PYTHONPATH=str(ROOT / "kt3/src")
     )
-    if key:
+    if key and not args.tools_only:
         server_env["GIGACHAT_CREDENTIALS"] = key
+    command = [sys.executable, "-m", "fkn_assistant.mobile_api"]
+    if args.tools_only:
+        command.append("--tools-only")
     with subprocess.Popen(
-        [sys.executable, "-m", "fkn_assistant.mobile_api"],
+        command,
         cwd=ROOT,
         env=server_env,
         stdout=subprocess.PIPE,

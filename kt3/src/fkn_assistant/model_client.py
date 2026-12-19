@@ -61,6 +61,21 @@ class Generator(Protocol):
         ...
 
 
+class ToolChooser(Protocol):
+    """Отдельный интерфейс выбора следующего действия в диалоге."""
+
+    def choose_tool(
+        self,
+        messages: list[dict],
+        functions: list[dict],
+        deadline: Deadline,
+        *,
+        timeout: float,
+    ) -> dict | None:
+        """Возвращает сообщение assistant с вызовом функции или None при завершении."""
+        ...
+
+
 class ModelClient(Generator, Protocol):
     def count_tokens(
         self, model: str, pieces: list[str], deadline: Deadline

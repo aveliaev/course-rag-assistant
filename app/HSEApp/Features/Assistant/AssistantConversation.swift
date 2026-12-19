@@ -7,6 +7,7 @@ struct ChatMessage: Identifiable {
     let text: String
     var isMine = false
     var reply: AssistantReply?
+    var draft: AssistantReply.Draft?
 }
 
 /// Состояние текущего диалога и последовательная отправка запросов из интерфейса.
@@ -15,7 +16,8 @@ final class AssistantConversation: ObservableObject {
     @Published private(set) var messages: [ChatMessage] = []
     @Published private(set) var sending = false
     @Published private(set) var error: String?
-    @Published private(set) var activeCard: UUID?
+    @Published private var activeCards: [String: ChatMessage] = [:]
+    @Published private(set) var deadlineUpdate: UUID?
     @Published var text = ""
 
     private let api = AssistantAPI()
@@ -25,10 +27,18 @@ final class AssistantConversation: ObservableObject {
     /// Определяет, прошло ли 30 минут с последнего ответа сервера.
     private var expired: Bool { Date().timeIntervalSince(lastActivity) >= 30 * 60 }
 
-    /// Возвращает только черновик, на который сейчас можно ответить.
-    var draft: AssistantReply.Draft? {
-        guard let activeCard else { return nil }
-        return messages.last(where: { $0.id == activeCard })?.reply?.draft
+    /// Подсказки остаются у незавершённых заявок, даже когда в ответе было несколько карточек.
+    var pendingDrafts: [AssistantReply.Draft] {
+        activeCards.values.compactMap(\.draft)
+            .filter { $0.confirmation == nil }
+            .sorted { $0.route < $1.route }
+    }
+
+    /// Повторный показ карточки отключает старые кнопки даже при неизменной ревизии.
+    func isActive(_ message: ChatMessage) -> Bool {
+        guard let draft = message.draft, let active = activeCards[draft.route] else { return false }
+        return active.id == message.id && active.draft?.draftId == draft.draftId
+            && active.draft?.revision == draft.revision
     }
 
     /// Создаёт новую сессию и очищает ленту, если нет незавершённого запроса.
@@ -37,7 +47,7 @@ final class AssistantConversation: ObservableObject {
         session = UUID()
         lastActivity = Date()
         messages = []
-        activeCard = nil
+        activeCards.removeAll()
         failedRequest = nil
         error = nil
         text = ""
@@ -55,26 +65,23 @@ final class AssistantConversation: ObservableObject {
     /// Проверяет, что кнопка принадлежит активной карточке и сессия ещё действует.
     /// - Parameter message: Сообщение, на котором нажали кнопку.
     func act(_ kind: AssistantRequest.Action.Kind, on message: ChatMessage) {
-        guard !sending, activeCard == message.id, let draft else { return }
+        guard !sending, isActive(message), let draft = message.draft else { return }
         guard !expired else { expireCard(); return }
         if kind == .confirm && draft.confirmation == nil { return }
         submit(.init(session: session, action: .init(kind, draft: draft)))
     }
 
     /// Повторяет последний неудачный запрос без дублирования сообщения в ленте.
-    /// После истечения сессии повторно отправить можно только текст вопроса.
+    /// Сохраняет requestId для защиты дедлайна от повторного создания.
     func retry() {
         guard !sending, let request = failedRequest else { return }
-        if expired {
-            if let question = request.question { ask(question) } else { expireCard() }
-        } else {
-            submit(request)
-        }
+        guard !expired else { expireCard(); return }
+        submit(request)
     }
 
     /// Блокирует устаревшие кнопки и предлагает заново запросить черновик.
     private func expireCard() {
-        activeCard = nil
+        activeCards.removeAll()
         failedRequest = nil
         error = "Сессия истекла. Запроси новую карточку."
     }
@@ -94,13 +101,37 @@ final class AssistantConversation: ObservableObject {
                     error = reply.text
                     return
                 }
-                let message = ChatMessage(text: reply.text, reply: reply)
-                activeCard = reply.draft == nil ? nil : message.id
-                messages.append(message)
+                append(reply, for: request)
             } catch {
                 failedRequest = request
                 self.error = error.localizedDescription
             }
+        }
+    }
+
+    /// Публикует общее резюме один раз и заменяет только карточки затронутых заявок.
+    private func append(_ reply: AssistantReply, for request: AssistantRequest) {
+        if let action = request.button {
+            activeCards = activeCards.filter { _, card in
+                card.draft?.draftId != action.draftId || card.draft?.revision != action.revision
+            }
+        } else if let route = reply.route, ["cancelled", "submitted"].contains(reply.status) {
+            activeCards[route] = nil
+        }
+
+        let cards = reply.cards
+        if cards.isEmpty {
+            messages.append(ChatMessage(text: reply.text, reply: reply))
+        } else {
+            for (index, card) in cards.enumerated() {
+                let message = ChatMessage(text: index == 0 ? reply.text : "",
+                                          reply: index == 0 ? reply : nil, draft: card)
+                activeCards[card.route] = message
+                messages.append(message)
+            }
+        }
+        if reply.tools?.contains("create_deadline") == true {
+            deadlineUpdate = request.requestId
         }
     }
 

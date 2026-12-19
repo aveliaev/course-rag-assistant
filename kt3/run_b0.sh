@@ -13,11 +13,18 @@ git cat-file -e 6c56bcbcf06f6cba296bb9674a43bf6739887cc0:KT-2/dev_148.jsonl
 docker compose -f infra/compose.yaml up -d --wait
 "$python_bin" -m fkn_assistant.index
 calibration="$run_dir/calibration/calibration.json"
-if [ ! -f "$calibration" ] && [ -f infra/retrieval-calibration.json ]; then
-    mkdir -p "$run_dir/calibration"
-    cp infra/retrieval-calibration.json "$calibration"
-fi
 if [ -f "$calibration" ]; then
+    # Keep a resumed run tied to its original index and leave the cache intact on mismatch.
+    "$python_bin" - "$calibration" <<'PY'
+import sys
+from pathlib import Path
+from fkn_assistant.retrieval.retrieval_config import calibration
+
+try:
+    calibration(Path(sys.argv[1]))
+except ValueError as exc:
+    raise SystemExit(f"{exc} Для нового прогона укажи новый каталог.") from None
+PY
     cp "$calibration" .cache/retrieval.json
 else
     "$python_bin" -m fkn_assistant.evaluation.runner --variant rag-b0 --dataset calibrate --output "$run_dir/calibration"

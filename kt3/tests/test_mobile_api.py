@@ -46,6 +46,20 @@ class MobileTests(unittest.TestCase):
         rag = Rag(self.search, self.client, sandbox=self.sandbox, final=True)
         self.gateway = MobileGateway(rag, self.profile)
 
+    def select(self, name, query):
+        """Сценарий решения GigaChat из одного шага и завершения."""
+        self.client.choose_tool.side_effect = [
+            {
+                "role": "assistant",
+                "content": "",
+                "function_call": {
+                    "name": name,
+                    "arguments": {"query": query},
+                },
+            },
+            None,
+        ]
+
     def send(self, **body):
         """Передаёт JSON выбранного хода мобильному шлюзу без запуска HTTP-сервера."""
         payload = {"session_id": self.session} | body
@@ -62,9 +76,36 @@ class MobileTests(unittest.TestCase):
             "stop",
             "fixture",
         )
+        self.select("search_documents", "Как подать апелляцию?")
         status, reply = self.send(question="Как подать апелляцию?")
         self.assertEqual(status, 200)
         return reply
+
+    def test_render_one_source_per_section(self):
+        """Скрывает метки подтверждённых фрагментов, сохраняя номера кабинетов и разные разделы."""
+        first = self.search.retrieve.return_value[0]
+        self.search.retrieve.return_value = [
+            first,
+            first | {"citation_id": "doc:2"},
+            first | {"citation_id": "doc:3", "clause_id": "п. 5"},
+        ]
+        self.client.generate.return_value = Completion(
+            json.dumps(
+                dict(
+                    status="answer",
+                    answer="Заявку примут в S2 [S1, S2]. Срок указан ниже (п. S3).",
+                    citations=["S1", "S2", "S3"],
+                )
+            ),
+            MODEL,
+            {},
+            "stop",
+            "fixture",
+        )
+        self.select("search_documents", "Как подать заявку?")
+        _, reply = self.send(question="Как подать заявку?")
+        self.assertEqual(reply["text"], "Заявку примут в S2. Срок указан ниже.")
+        self.assertEqual([s["clause"] for s in reply["sources"]], ["п. 3", "п. 5"])
 
     def test_final_pipeline_and_public_citation(self):
         """Сверяет выбор модели, изоляцию истории и публичные поля ссылки на документ."""
@@ -111,6 +152,7 @@ class MobileTests(unittest.TestCase):
             ),
             ["confirmation"],
         )
+        self.select("prepare_certificate", "Справка об обучении на русском")
         _, reply = self.send(question="Справка об обучении на русском")
         self.assertIsNone(self.sandbox.handle.call_args.args[4])
         self.assertEqual(reply["draft"]["fields"], {"copies": "1"})

@@ -19,6 +19,7 @@ enum AppTab: Int, CaseIterable {
 /// Владелец активной вкладки и общего для неё и чата состояния диалога.
 struct RootView: View {
     @StateObject private var conversation = AssistantConversation()
+    @StateObject private var agenda = StudentAgenda()
     @State private var selection: AppTab = .schedule
 
     /// Открывает Ворона при запуске с параметром `--assistant`, иначе показывает расписание.
@@ -38,16 +39,16 @@ struct RootView: View {
             .ignoresSafeArea()
 
             if selection == .assistant {
-                AssistantView(conversation: conversation) {
-                    withAnimation(.snappy(duration: 0.25)) { selection = .schedule }
+                AssistantView(conversation: conversation) { tab in
+                    withAnimation(.snappy(duration: 0.25)) { selection = tab }
                 }
                 .transition(.move(edge: .trailing))
             } else {
                 Group {
                     switch selection {
-                    case .schedule: ScheduleView()
+                    case .schedule: ScheduleView(agenda: agenda)
                     case .search: SearchView()
-                    case .deadlines: DeadlinesView()
+                    case .deadlines: DeadlinesView(agenda: agenda)
                     case .profile: ProfileView()
                     case .assistant: EmptyView()
                     }
@@ -61,5 +62,8 @@ struct RootView: View {
             }
         }
         .tint(HSETheme.blue)
+        .onChange(of: conversation.deadlineUpdate) { _, _ in
+            Task { await agenda.refresh() }
+        }
     }
 }

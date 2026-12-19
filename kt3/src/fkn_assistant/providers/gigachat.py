@@ -37,9 +37,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class GigaChat:
-    def __init__(self, env_file, ca_file):
-        """Загружает ключ из окружения или файла и настраивает проверку сертификатов сервиса."""
-        key = os.environ.get("GIGACHAT_CREDENTIALS")
+    def __init__(self, env_file, ca_file, *, credentials=None):
+        """Принимает ключ в памяти или загружает его из окружения либо файла."""
+        key = credentials or os.environ.get("GIGACHAT_CREDENTIALS")
         if not key and env_file.is_file():
             for line in env_file.read_text().splitlines():
                 name, _, value = line.partition("=")
@@ -75,6 +75,9 @@ class GigaChat:
                 return json.load(response), response.headers.get("X-Request-ID")
         except urllib.error.HTTPError as exc:
             raise ApiError(stage, exc.code, exc.headers.get("X-Request-ID")) from None
+        except urllib.error.URLError as exc:
+            reason = exc.reason if isinstance(exc.reason, TimeoutError) else exc
+            raise ApiError(stage, type(reason).__name__) from None
         except (OSError, ValueError, ssl.SSLError) as exc:
             raise ApiError(stage, type(exc).__name__) from None
 
@@ -135,6 +138,73 @@ class GigaChat:
             raise ApiError("tokens", "invalid_provider_response", request_id) from None
         deadline.remaining("tokens", 3)
         return counts
+
+    def choose_tool(
+        self,
+        messages: list[dict],
+        functions: list[dict],
+        deadline: Deadline,
+        *,
+        timeout: float,
+    ) -> dict | None:
+        """Запрашивает один шаг через нативный формат GigaChat v1.
+
+        В отличие от OpenAI SDK, API v1 передаёт arguments объектом и хранит
+        functions_state_id в сообщении assistant. Свободный текст модели отбрасываем.
+        """
+        if not functions:
+            raise ApiError("tools", "empty_function_list")
+        self.authenticate(deadline)
+        payload = OPTIONS | {
+            "messages": messages,
+            "functions": functions,
+            "function_call": "auto",
+            "max_tokens": 1024,
+        }
+        data = json.dumps(payload, ensure_ascii=False).encode()
+        # Повторяется только запрос решения к модели, до исполнения инструмента.
+        # На обе попытки распространяется исходный бюджет всего хода.
+        for attempt in range(2):
+            try:
+                response, request_id = self.post(
+                    "tools",
+                    CHAT,
+                    data,
+                    "Bearer " + self.access_token,
+                    "application/json",
+                    deadline.remaining("tools", timeout),
+                )
+                break
+            except ApiError as exc:
+                if attempt or exc.details["code"] != "TimeoutError":
+                    raise
+        deadline.remaining("tools", timeout)
+        try:
+            (choice,) = response["choices"]
+            message = choice["message"]
+            if message["role"] != "assistant":
+                raise ValueError
+            call = message.get("function_call")
+            if choice["finish_reason"] == "stop" and call is None:
+                return None
+            if choice["finish_reason"] != "function_call":
+                raise ValueError
+            name, args = call["name"], call["arguments"]
+            if name not in {f["name"] for f in functions} or not isinstance(args, dict):
+                raise ValueError
+            result = {
+                "role": "assistant",
+                "content": "",
+                "function_call": {"name": name, "arguments": args},
+            }
+            state_id = message.get("functions_state_id")
+            if state_id is not None:
+                if not isinstance(state_id, str) or not state_id.strip():
+                    raise ValueError
+                result["functions_state_id"] = state_id
+            return result
+        except (KeyError, TypeError, ValueError):
+            raise ApiError("tools", "invalid_provider_response", request_id) from None
 
     def generate(
         self,

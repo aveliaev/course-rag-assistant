@@ -76,19 +76,32 @@ class Rag:
         self.rewrite_query = rewrite_query
 
     def turn(
-        self, space, session, profile, text, now, button=None, limit=None, fail=None
+        self,
+        space,
+        session,
+        profile,
+        text,
+        now,
+        button=None,
+        limit=None,
+        fail=None,
+        *,
+        target_route=None,
+        budget=None,
+        detailed_sources=False,
     ):
         """Обрабатывает вопрос или нажатие и возвращает пару из ответа и внутренней трассировки.
 
         История и заявки изолированы по пространству, сессии и владельцу. Время now
         передаётся в ISO 8601 с часовым поясом. Событие button приходит только из проверенной
-        карточки.
+        карточки. target_route задаёт сервер для изоляции независимых шагов мобильного плана.
 
+        detailed_sources включает подбор дополняющих выдержек только для Final.
         Трассировка содержит внутренний контекст. Клиенту передают только разрешённые поля
         ответа.
         """
         start = time.monotonic()
-        deadline = Deadline(15)
+        deadline = Deadline(budget.remaining("rag", 15) if budget else 15)
         default_limit = 6
         if self.sandbox is None:
             default_limit = 5 if self.rewrite_query else 4
@@ -149,7 +162,9 @@ class Rag:
                     ), trace
             else:
                 form_args = {}
-                if self.planning and not button and text.strip():
+                if target_route is not None and not button:
+                    form_args["target_route"] = target_route
+                elif self.planning and not button and text.strip():
                     from fkn_assistant.applications.planner import interpret
 
                     steps.take("plan")
@@ -228,8 +243,17 @@ class Rag:
                 for h in hits
             ]
             choice = None
+            generation_options = {}
             if self.final:
                 hits, choice = select_evidence(query, period, linked, hits, en)
+                if detailed_sources and not choice:
+                    from fkn_assistant.retrieval.detailed_sources import (
+                        INSTRUCTIONS,
+                        detailed_evidence,
+                    )
+
+                    hits = detailed_evidence(query, hits)
+                    generation_options["source_instructions"] = INSTRUCTIONS
                 trace["evidence_ids"] = [h["citation_id"] for h in hits[:5]]
             if choice:
                 response = choice
@@ -268,6 +292,7 @@ class Rag:
                     steps,
                     trace,
                     deadline,
+                    **generation_options,
                 )
             if self.sandbox is not None:
                 self.sandbox.remember(
@@ -340,7 +365,19 @@ class Rag:
             trace["latency_sec"] = round(time.monotonic() - start, 4)
             decisions.end(log_token)
 
-    def generate(self, text, profile, now, history, hits, steps, trace, deadline):
+    def generate(
+        self,
+        text,
+        profile,
+        now,
+        history,
+        hits,
+        steps,
+        trace,
+        deadline,
+        *,
+        source_instructions="",
+    ):
         # Count separate bounded pieces with the provider tokenizer; reserve chat framing overhead.
         """Подбирает историю и источники под лимит токенов и проверяет ссылки из ответа модели.
 
@@ -361,7 +398,7 @@ class Rag:
             f"S{i} | {h['title']} | {h['clause_id']} | {h['version']}\n{h['text']}"
             for i, h in enumerate(hits, 1)
         ]
-        prompt = FINAL_PROMPT if self.final else PROMPT
+        prompt = FINAL_PROMPT + source_instructions if self.final else PROMPT
         pieces = [prompt, base, *previous, *excerpts]
         sizes = self.client.count_tokens(MODEL, pieces, deadline)
         history_sizes = sizes[2 : 2 + len(previous)]

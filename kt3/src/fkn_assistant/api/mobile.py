@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from contextlib import ExitStack
 from datetime import datetime
 from http.server import HTTPServer
@@ -14,7 +15,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from fkn_assistant.api.contracts import Button
 from fkn_assistant.api.http import handler_for
+from fkn_assistant.api.mobile_tools import MobileTools
+from fkn_assistant.api.student import Agenda
 from fkn_assistant.applications.forms import Sandbox
+from fkn_assistant.applications.schedule import load_schedule
+from fkn_assistant.applications.tool_plan import DOCUMENTS
 from fkn_assistant.config import REPO, RESOURCES
 from fkn_assistant.providers.gigachat import GigaChat
 from fkn_assistant.rag import Rag
@@ -27,13 +32,14 @@ class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     session_id: UUID
+    request_id: UUID | None = None
     question: str = Field(default="", max_length=2000)
     button: Button | None = None
 
     @model_validator(mode="after")
     def check_action(self):
         """Требует ровно одно действие. Для подтверждения дополнительно нужен токен карточки."""
-        if bool(self.question) == bool(self.button):
+        if bool(self.question) == bool(self.button) or "\x00" in self.question:
             raise ValueError("Supply either a question or a button")
         if (
             self.button
@@ -63,6 +69,23 @@ def source_link(value):
     return None
 
 
+_MARKERS = r"S[1-5](?:\s*[,;]\s*S[1-5])*"
+_INLINE_CITATION = re.compile(
+    rf"[ \t]*(?:\[(?:{_MARKERS})\]|\((?:(?:пп?\.|источник)\s*)?{_MARKERS}\))"
+)
+
+
+def _display_text(text, labels):
+    """Убирает из текста только ссылки на уже показанные карточки источников."""
+
+    def remove_verified(match):
+        """Сохраняет упоминания, отсутствующие в проверенном списке ссылок."""
+        referenced = set(re.findall(r"S[1-5]", match[0]))
+        return "" if referenced <= labels else match[0]
+
+    return _INLINE_CITATION.sub(remove_verified, text).strip() or text
+
+
 def mobile_reply(answer, trace):
     # Return only citations selected and checked by Rag.generate. Keep the trace
     # (including the prompt, file paths and discarded passages) on the server.
@@ -71,20 +94,28 @@ def mobile_reply(answer, trace):
     Передаёт клиенту поля активной заявки и версию карточки, необходимые для следующего
     нажатия.
     """
-    titles = {hit["citation_id"]: hit["title"] for hit in trace["context"]}
+    context = {
+        hit["citation_id"]: (f"S{i}", hit["title"])
+        for i, hit in enumerate(trace["context"], 1)
+    }
     sources = []
+    labels = set()
     for ref in answer["citations"]:
         if ref.get("source_kind") == "synthetic":
             continue
-        sources.append(
-            {
-                "title": titles.get(ref["citation_id"]) or ref["doc_id"],
-                "clause": ref["clause_id"],
-                "version": ref["version"],
-                "url": source_link(ref.get("source_url")),
-            }
-        )
-    reply = {"status": answer["status"], "text": answer["answer"], "sources": sources}
+        label, title = context.get(ref["citation_id"], (None, None))
+        if label:
+            labels.add(label)
+        source = {
+            "title": title or ref["doc_id"],
+            "clause": ref["clause_id"],
+            "version": ref["version"],
+            "url": source_link(ref.get("source_url")),
+        }
+        if source not in sources:
+            sources.append(source)
+    text = _display_text(answer["answer"], labels) if labels else answer["answer"]
+    reply = {"status": answer["status"], "text": text, "sources": sources}
     if answer.get("draft_id") and answer["status"] in ("clarify", "draft_ready"):
         reply["draft"] = {
             "route": answer["route"],
@@ -101,34 +132,64 @@ def mobile_reply(answer, trace):
 
 
 class MobileGateway:
-    def __init__(self, rag, profile):
+    def __init__(
+        self,
+        rag,
+        profile,
+        *,
+        clock=None,
+        schedule_provider=load_schedule,
+        tools_only=False,
+    ):
         """Закрепляет за локальным шлюзом один проверенный синтетический профиль."""
         if not profile.get("is_synthetic"):
             raise ValueError("Expected a synthetic profile")
         self.rag = rag
         self.profile = profile
 
-    def post(self, path, body):
-        """Проверяет запрос чата и вызывает Rag.turn от имени серверного профиля.
+        self.clock = clock or (lambda: datetime.now(ZoneInfo("Europe/Moscow")))
+        self.agenda = Agenda(str(profile["id"]), rag.sandbox.db, schedule_provider)
+        if not tools_only and rag.client is None:
+            raise ValueError("Для выбора инструментов нужен клиент GigaChat")
+        self.tools = MobileTools(
+            self.agenda, self._answer, chooser=None if tools_only else rag.client
+        )
 
-        Возвращает код HTTP и данные ответа. Время хода задаёт сервер по московскому времени.
-        """
-        if path != "/api/chat":
-            return 404, {"code": "unknown_operation"}
-        try:
-            turn = Turn.model_validate_json(body)
-        except ValidationError:
-            return 422, {"code": "invalid_request"}
-        button = turn.button.model_dump(mode="json") if turn.button else None
+    def _answer(self, session, text, now, button=None, target_route=None, budget=None):
+        """Сохраняет правила Final для цитат, версий карточек и подтверждения кнопкой."""
+        if target_route == DOCUMENTS and self.rag.search is None:
+            return {
+                "status": "refuse",
+                "text": "В этом режиме поиск по документам отключён. Доступны расписание, дедлайны и заявки.",
+                "sources": [],
+            }
         answer, trace = self.rag.turn(
             "ios-demo",
-            str(turn.session_id),
+            str(session),
             self.profile,
-            turn.question,
-            datetime.now(ZoneInfo("Europe/Moscow")).isoformat(),
+            text,
+            now.isoformat(),
             button,
+            target_route=target_route,
+            budget=budget,
+            detailed_sources=target_route == DOCUMENTS,
         )
-        return 200, mobile_reply(answer, trace)
+        reply = mobile_reply(answer, trace)
+        if button:
+            reply["route"] = answer["route"]
+        return reply
+
+    def post(self, path, body):
+        """Один ход чата и все его инструменты используют общее серверное время."""
+        now = self.clock()
+        try:
+            if path == "/api/student":
+                return self.agenda.post(body, now)
+            if path == "/api/chat":
+                return self.tools.run(Turn.model_validate_json(body), now)
+        except ValidationError:
+            return 422, {"code": "invalid_request"}
+        return 404, {"code": "unknown_operation"}
 
 
 def main():
@@ -138,6 +199,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18084)
     parser.add_argument("--student", default="demo-student-001")
+    parser.add_argument(
+        "--tools-only",
+        action="store_true",
+        help="Только расписание, дедлайны и учебные заявки без модели и индекса",
+    )
     args = parser.parse_args()
     token = os.environ.get("KT3_MOBILE_TOKEN", "")
     if len(token) < 24 or not token.isascii() or any(c.isspace() for c in token):
@@ -146,15 +212,21 @@ def main():
     if args.student not in profiles or not profiles[args.student].get("is_synthetic"):
         parser.error("Нужен синтетический профиль КТ2.")
     with ExitStack() as stack:
-        client = GigaChat(REPO / ".env", RESOURCES / "russian_trusted_root_ca_pem.crt")
-        stack.callback(client.close)
-        threshold = calibration()["threshold"]
-        search = CourseSearch(REPO)
-        stack.callback(search.client.close)
         sandbox = Sandbox()
         stack.callback(sandbox.db.close)
-        rag = Rag(search, client, sandbox=sandbox, final=True, threshold=threshold)
-        gateway = MobileGateway(rag, profiles[args.student])
+        if args.tools_only:
+            rag = Rag(None, None, sandbox=sandbox, final=True)
+            print("Локальные инструменты · поиск по документам отключён", flush=True)
+        else:
+            client = GigaChat(
+                REPO / ".env", RESOURCES / "russian_trusted_root_ca_pem.crt"
+            )
+            stack.callback(client.close)
+            threshold = calibration()["threshold"]
+            search = CourseSearch(REPO)
+            stack.callback(search.client.close)
+            rag = Rag(search, client, sandbox=sandbox, final=True, threshold=threshold)
+        gateway = MobileGateway(rag, profiles[args.student], tools_only=args.tools_only)
         # Serialize turns for this local demo's single PostgreSQL connection.
         server = stack.enter_context(
             HTTPServer(("127.0.0.1", args.port), handler_for(gateway, token))
