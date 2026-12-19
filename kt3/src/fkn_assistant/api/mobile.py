@@ -172,6 +172,7 @@ class MobileGateway:
             button,
             target_route=target_route,
             budget=budget,
+            detailed_sources=target_route == DOCUMENTS,
         )
         reply = mobile_reply(answer, trace)
         if button:
