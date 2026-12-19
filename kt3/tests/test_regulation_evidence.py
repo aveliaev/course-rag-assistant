@@ -10,6 +10,7 @@ from fkn_assistant.retrieval.detailed_sources import detailed_evidence
 
 class RegulationEvidenceTests(unittest.TestCase):
     def setUp(self):
+        """Фиксирует первый результат поиска для всех тестов ранжирования."""
         self.primary = passage("rent", 1, "Оборудование выдаётся под подпись.")
 
     def test_limit_with_units_in_same_document(self):
@@ -51,6 +52,7 @@ class RegulationEvidenceTests(unittest.TestCase):
         self.assertEqual(selected[1], target)
 
     def test_no_shared_features_retains_search_order(self):
+        """При отсутствии совпадений оставляет прежний порядок."""
         hits = [
             self.primary,
             passage("rent", 2, "Возврат только лично."),
@@ -61,6 +63,7 @@ class RegulationEvidenceTests(unittest.TestCase):
 
 class DisplayCitationTests(unittest.TestCase):
     def test_hide_only_checked_markup(self):
+        """Удаляет ссылки только при наличии всех проверенных карточек."""
         self.assertEqual(
             _display_text(
                 "Пункт S2 [ см. S1 и S3 ] открыт 【S1】.\nИсточники: S1, S3.",
@@ -70,10 +73,12 @@ class DisplayCitationTests(unittest.TestCase):
         )
 
     def test_separate_brackets_in_source_line(self):
+        """Обрабатывает перечисление нескольких подтверждённых источников в конце."""
         text = "Открыто. Источники: [S1], [S3]."
         self.assertEqual(_display_text(text, {"S1", "S3"}), "Открыто.")
 
     def test_do_not_silently_hide_unverified_references(self):
+        """Оставляет видимыми неподтверждённые ссылки для проверки."""
         text = "См. S1 [S2, S3]. Источник: S4."
         self.assertEqual(_display_text(text, {"S1", "S2"}), text)
 
