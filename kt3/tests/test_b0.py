@@ -17,6 +17,7 @@ from fkn_assistant.rag_answer import RagAnswer
 
 class SchemaTests(unittest.TestCase):
     def test_fences_and_invalid_values(self):
+        """Проверяет снятие Markdown-ограды и отклонение недопустимых полей и ссылок."""
         payload = {"status": "answer", "answer": "Текст", "citations": ["S1"]}
         text = json.dumps(payload)
         self.assertEqual(RagAnswer.from_response(text).citations, ["S1"])
@@ -40,9 +41,11 @@ class SchemaTests(unittest.TestCase):
 
 class SdkTests(unittest.TestCase):
     def test_sdk_request_usage_and_http_error_without_retry(self):
+        """Проверяет запрос SDK, учёт токенов и отсутствие повтора при ошибке HTTP."""
         requests = []
 
         def handler(request):
+            """Записывает обращение к тестовому транспорту и возвращает заданный ответ сервера."""
             requests.append(request)
             self.assertEqual(request.url.path, "/v1/chat/completions")
             self.assertEqual(request.headers["authorization"], "Bearer fixture")
@@ -99,6 +102,7 @@ class SdkTests(unittest.TestCase):
                 client.close()
 
     def test_expired_deadline_stops_next_io(self):
+        """Проверяет остановку перед следующим сетевым вызовом при исчерпании бюджета."""
         with tempfile.TemporaryDirectory() as directory:
             with patch.dict("os.environ", {"GIGACHAT_CREDENTIALS": "fixture"}):
                 client = GigaChat(
@@ -119,12 +123,15 @@ class SdkTests(unittest.TestCase):
 
 class SearchFixture:
     def __init__(self):
+        """Создаёт тестовый поиск с контролируемой выдачей."""
         self.requests = []
 
     def linked_syllabus(self, text):
+        """Имитирует запрос без прямой ссылки на программу дисциплины."""
         return None
 
     def retrieve(self, question, profile, period, deadline):
+        """Возвращает тестовые фрагменты для проверки выбора периода и цитирования."""
         self.requests.append((question, period))
         if not period:
             return []
@@ -147,19 +154,23 @@ class ClientFixture:
     def __init__(
         self, text='{"status":"answer","answer":"Половина","citations":["S1"]}'
     ):
+        """Настраивает фиксированный ответ модели и учёт её вызовов."""
         self.calls = 0
         self.text = text
 
     def count_tokens(self, model, pieces, deadline):
+        """Задаёт размеры частей контекста без обращения к токенизатору."""
         return [10] * len(pieces)
 
     def generate(self, messages, options, deadline, *, timeout):
+        """Возвращает подготовленный ответ и фиксирует обращение к модели."""
         self.calls += 1
         return Completion(self.text, "mock", {}, "stop", "fixture")
 
 
 class RagTests(unittest.TestCase):
     def setUp(self):
+        """Изолирует контекст диалога и зависимости для очередного теста RAG."""
         import uuid
 
         self.search = SearchFixture()
@@ -180,6 +191,7 @@ class RagTests(unittest.TestCase):
         )
 
     def turn(self, question, **options):
+        """Выполняет ход с фиксированным тестовым профилем и временем."""
         return self.app.turn(
             self.space,
             "test",
@@ -190,6 +202,7 @@ class RagTests(unittest.TestCase):
         )
 
     def test_actual_period_is_taken_from_follow_up(self):
+        """Проверяет использование года из уточнения студента в поисковом запросе."""
         question = "Какая формула оценки в ПУД дисциплины?"
         first, _ = self.turn(question)
         second, trace = self.turn("2025/2026")
@@ -201,6 +214,7 @@ class RagTests(unittest.TestCase):
         self.assertEqual(trace["calls"], 1)
 
     def test_search_failure_skips_generation(self):
+        """Проверяет отсутствие генерации при недоступности поиска."""
         answer, trace = self.turn("Где опубликованы правила?", fail="search")
         self.assertEqual(answer["status"], "refuse")
         self.assertEqual(trace["error"]["code"], "search_unavailable")
@@ -208,9 +222,11 @@ class RagTests(unittest.TestCase):
         self.assertEqual(self.client.calls, 0)
 
     def test_expires_after_slow_tokenizer_and_skips_generation(self):
+        """Проверяет прекращение обработки, если токенизатор израсходовал всё время."""
         start = [100.0]
 
         def count_tokens(model, pieces, deadline):
+            """Имитирует задержку подсчёта токенов на тестовых часах."""
             start[0] += 16
             return [10] * len(pieces)
 
@@ -226,6 +242,7 @@ class RagTests(unittest.TestCase):
         self.assertEqual(self.client.calls, 0)
 
     def test_out_of_context_citation_falls_back(self):
+        """Проверяет переход B0 к выдержке при ссылке за пределами контекста."""
         self.client.text = '{"status":"answer","answer":"Текст","citations":["S2"]}'
         answer, trace = self.turn("Я изучал эту дисциплину в 2025/2026. Какой ПУД?")
         self.assertEqual(answer["status"], "answer_partial")

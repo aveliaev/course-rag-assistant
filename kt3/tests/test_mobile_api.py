@@ -14,6 +14,7 @@ from fkn_assistant.responses import result
 
 class MobileTests(unittest.TestCase):
     def setUp(self):
+        """Готовит реальный Final с тестовыми зависимостями и отдельной сессией чата."""
         self.session = str(uuid4())
         self.profile = dict.fromkeys(PROFILE_CONTEXT, "demo") | {
             "id": "demo-student-001",
@@ -46,10 +47,12 @@ class MobileTests(unittest.TestCase):
         self.gateway = MobileGateway(rag, self.profile)
 
     def send(self, **body):
+        """Передаёт JSON выбранного хода мобильному шлюзу без запуска HTTP-сервера."""
         payload = {"session_id": self.session} | body
         return self.gateway.post("/api/chat", json.dumps(payload).encode())
 
     def answer(self, citation):
+        """Возвращает результат проверки ответа модели с заданной меткой источника."""
         self.client.generate.return_value = Completion(
             json.dumps(
                 dict(status="answer", answer="См. порядок.", citations=[citation])
@@ -64,6 +67,7 @@ class MobileTests(unittest.TestCase):
         return reply
 
     def test_final_pipeline_and_public_citation(self):
+        """Сверяет выбор модели, изоляцию истории и публичные поля ссылки на документ."""
         self.assertEqual(
             self.answer("S1"),
             {
@@ -86,12 +90,14 @@ class MobileTests(unittest.TestCase):
         )
 
     def test_rejects_unverified_model_answer(self):
+        """Проверяет отказ Final при цитате, отсутствующей в переданном контексте."""
         reply = self.answer("S5")
         self.assertEqual(reply["status"], "refuse")
         self.assertEqual(reply["sources"], [])
         self.assertNotIn("См. порядок.", reply["text"])
 
     def test_draft_requires_explicit_button(self):
+        """Исключает отправку до нажатия кнопки с токеном нужной версии карточки."""
         draft_id = str(uuid4())
         self.sandbox.handle.return_value = with_rules(
             result(
@@ -123,6 +129,7 @@ class MobileTests(unittest.TestCase):
         self.client.generate.assert_not_called()
 
     def test_rejects_invalid_or_ambiguous_requests(self):
+        """Проверяет запрет подмены профиля и неоднозначных запросов до вызова сервисов."""
         button = dict(action="cancel", draft_id=str(uuid4()), revision=1)
         for body in [
             {},
@@ -139,6 +146,7 @@ class MobileTests(unittest.TestCase):
             MobileGateway(Mock(), {"is_synthetic": False})
 
     def test_only_hse_links(self):
+        """Исключает подмену домена, открытый HTTP и локальные файлы из ссылок чата."""
         for url in [
             "https://hse.ru.fake.org",
             "http://hse.ru",

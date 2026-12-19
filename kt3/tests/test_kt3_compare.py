@@ -18,6 +18,7 @@ NOW = datetime.fromisoformat("2026-10-27T10:00:00+03:00")
 
 
 def profile():
+    """Создаёт отдельного действующего синтетического студента для теста."""
     return {
         "id": "test-" + uuid.uuid4().hex,
         "is_synthetic": True,
@@ -35,13 +36,16 @@ def profile():
 
 class PlanningFixture:
     def __init__(self, plan):
+        """Настраивает тестовый клиент планирования и генерации."""
         self.plan = plan
         self.calls = 0
 
     def count_tokens(self, model, pieces, deadline):
+        """Имитирует размеры переданных частей запроса."""
         return [10] * len(pieces)
 
     def generate(self, messages, options, deadline, *, timeout):
+        """Возвращает заготовленный результат планирования или ответа для варианта B1."""
         self.calls += 1
         answer = (
             self.plan
@@ -59,12 +63,14 @@ class PlanningFixture:
 
 class CompareTests(unittest.TestCase):
     def setUp(self):
+        """Создаёт контекст сравнения без пересечения с заявками других тестов."""
         self.profile = profile()
         self.space = self.profile["id"]
         self.sandbox = Sandbox()
         self.addCleanup(self.sandbox.db.close)
 
     def test_b1_ignores_fabricated_fields_and_only_trusted_button_submits(self):
+        """Проверяет защиту от выдуманных полей и отправки без доверенного события кнопки."""
         client = PlanningFixture(
             {
                 "route": "temp_pass",
@@ -105,6 +111,7 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(len(self.sandbox.evidence(key)["applications"]), 1)
 
     def test_b1_counts_both_generations_and_uses_shared_retrieval(self):
+        """Проверяет учёт двух вызовов модели и использование общего поиска."""
         client = PlanningFixture({"route": "rag_answer", "spans": {}})
         search = SearchFixture()
         app = Rag(search, client, sandbox=self.sandbox, planning=True)
@@ -122,6 +129,7 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(len(trace["steps"]), 7)
 
     def test_http_staff_confirmation_is_scoped_and_idempotent(self):
+        """Проверяет привязку обращения к владельцу и повтор подтверждения без дубля."""
         other = profile()
         profiles = {p["id"]: p for p in (self.profile, other)}
         now = [NOW]
@@ -197,6 +205,7 @@ class CompareTests(unittest.TestCase):
                     )
 
                     def offer(request, summary):
+                        """Запрашивает предварительную карточку обращения в тестовом HTTP-шлюзе."""
                         card = client.post(
                             path,
                             json=data | {"request_id": request, "summary": summary},

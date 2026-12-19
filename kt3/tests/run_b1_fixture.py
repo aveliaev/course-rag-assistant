@@ -13,12 +13,15 @@ from fkn_assistant.model_client import Completion
 
 class FixtureClient:
     def __init__(self, *_):
+        """Принимает параметры провайдера без открытия сетевого соединения."""
         pass
 
     def count_tokens(self, model, pieces, deadline):
+        """Имитирует подсчёт токенов по фрагментам для автономного прогона."""
         return [len(piece) // 8 + 1 for piece in pieces]
 
     def generate(self, messages, options, deadline, *, timeout):
+        """Возвращает детерминированный ответ для распознавания намерения или генерации текста."""
         if messages[0]["content"] == PROMPT:
             text = json.loads(messages[-1]["content"])["message"]
             route = route_for(text) or "rag_answer"
@@ -39,10 +42,12 @@ class FixtureClient:
         )
 
     def close(self):
+        """Завершает работу тестового клиента без внешних ресурсов."""
         pass
 
 
 def main():
+    """Запускает B1 с локальной заменой модели и сохраняет результаты в указанной папке."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()

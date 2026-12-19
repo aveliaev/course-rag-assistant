@@ -8,11 +8,13 @@ from fkn_assistant.retrieval.rewrite import rewrite
 
 
 def completion(text):
+    """Собирает тестовый ответ модели для этапа переформулировки."""
     return Completion(text, "fixture", {"total_tokens": 12}, "stop", "test")
 
 
 class RewriteTests(unittest.TestCase):
     def test_protected_meaning(self):
+        """Проверяет сохранение адресата, отрицаний, ссылок и других деталей вопроса."""
         examples = [
             (
                 "Где взять бумагу, что я здесь учусь?",
@@ -52,6 +54,7 @@ class RewriteTests(unittest.TestCase):
                 self.assertEqual(trace["fallback"] is None, valid)
 
     def test_pipeline_and_fallback(self):
+        """Проверяет отправку переформулировки в поиск и возврат к исходному вопросу при сбое."""
         question = "Я изучал предмет в 2025/26. Где взять бумагу?"
         rewritten = "Я изучал предмет в 2025/26. Как получить справку?"
         for first, expected in [
@@ -113,6 +116,7 @@ class RewriteTests(unittest.TestCase):
                 )
 
     def test_short_budget(self):
+        """Проверяет пропуск модельного вызова при недостатке времени."""
         client = Mock()
         trace = {}
         self.assertEqual(rewrite(client, "question", Deadline(1), trace), "question")

@@ -8,6 +8,7 @@ from fkn_assistant.evaluation.report import compare
 
 class ComparisonTests(unittest.TestCase):
     def test_pairs_all_repeats_and_rejects_missing_observations(self):
+        """Проверяет учёт каждого повтора и отклонение неполной пары прогонов."""
         with tempfile.TemporaryDirectory() as tmp:
             runs = []
             fields = ["gold_hit_5", "gold_hit_20", "cited_gold_document", "status_ok"]
