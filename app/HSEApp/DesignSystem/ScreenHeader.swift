@@ -1,9 +1,11 @@
 import SwiftUI
 
+/// Общая шапка раздела с необязательной иконкой действия.
 struct ScreenHeader: View {
     let title: String
     var actionIcon: String? = nil
 
+    /// Центрирует заголовок независимо от наличия кнопки справа.
     var body: some View {
         ZStack {
             Text(title)

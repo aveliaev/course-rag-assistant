@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Поля учебной заявки для проверки перед подтверждением.
 struct DraftDetails: View {
     let draft: AssistantReply.Draft
 
@@ -14,6 +15,7 @@ struct DraftDetails: View {
         "paper": "Бумажный", "forgot": "Забыл", "lost": "Потерял"
     ]
 
+    /// Выводит поля в стабильном порядке с понятными названиями и значениями.
     var body: some View {
         Divider()
         Label(draft.route == "temp_pass" ? "Временный пропуск" : "Справка об обучении",

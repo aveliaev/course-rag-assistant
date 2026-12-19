@@ -1,8 +1,10 @@
 import SwiftUI
 
+/// Разделы в порядке их размещения в нижней панели.
 enum AppTab: Int, CaseIterable {
     case schedule, search, assistant, deadlines, profile
 
+    /// Возвращает имя символа SF Symbols для вкладки.
     var icon: String {
         switch self {
         case .schedule: "rectangle.grid.1x2.fill"
@@ -14,15 +16,18 @@ enum AppTab: Int, CaseIterable {
     }
 }
 
+/// Владелец активной вкладки и общего для неё и чата состояния диалога.
 struct RootView: View {
     @StateObject private var conversation = AssistantConversation()
     @State private var selection: AppTab = .schedule
 
+    /// Открывает Ворона при запуске с параметром `--assistant`, иначе показывает расписание.
     init() {
         let initialTab: AppTab = ProcessInfo.processInfo.arguments.contains("--assistant") ? .assistant : .schedule
         _selection = State(initialValue: initialTab)
     }
 
+    /// Переключает разделы и скрывает нижнюю панель на время диалога.
     var body: some View {
         ZStack(alignment: .bottom) {
             LinearGradient(

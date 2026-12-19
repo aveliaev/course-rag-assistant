@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Палитра поверхностей, текста и акцентов приложения.
 enum HSETheme {
     static let blue = Color(red: 0.03, green: 0.38, blue: 0.95)
     static let ink = Color(red: 0.06, green: 0.08, blue: 0.13)
@@ -10,6 +11,7 @@ enum HSETheme {
 }
 
 extension View {
+    /// Оформляет содержимое как карточку с общей заливкой, обводкой и заданным радиусом скругления.
     func hseCard(cornerRadius: CGFloat = 28) -> some View {
         self
             .background(HSETheme.surface)

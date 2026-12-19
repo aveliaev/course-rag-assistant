@@ -1,12 +1,15 @@
 import SwiftUI
 
+/// Экран диалога с Вороном. Состояние переживает переключение вкладок.
 struct AssistantView: View {
     @ObservedObject var conversation: AssistantConversation
     let onBack: () -> Void
+    /// Проверяет, содержит ли поле ввода только пробельные символы.
     private var empty: Bool {
         conversation.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Прокручивает ленту к последнему ответу и показывает состояние отправки.
     var body: some View {
         VStack(spacing: 0) {
             assistantHeader
@@ -52,6 +55,7 @@ struct AssistantView: View {
         }
     }
 
+    /// Подбирает варианты ответа к активной заявке или предлагает начать новую тему.
     private var quickActions: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -75,6 +79,7 @@ struct AssistantView: View {
         .frame(height: 40)
     }
 
+    /// Отправляет видимый текст подсказки как обычный вопрос.
     private func quickButton(_ title: String, icon: String) -> some View {
         Button { conversation.ask(title) } label: {
             Label(title, systemImage: icon)
@@ -87,6 +92,7 @@ struct AssistantView: View {
         .buttonStyle(.plain)
     }
 
+    /// Объединяет переход назад и начало нового диалога.
     private var assistantHeader: some View {
         HStack(spacing: 12) {
             Button(action: onBack) {
@@ -109,6 +115,7 @@ struct AssistantView: View {
         .padding(.bottom, 12)
     }
 
+    /// Связывает поле ввода с диалогом и блокирует повторную отправку до ответа.
     private var composer: some View {
         HStack(spacing: 10) {
             TextField("Напиши сообщение…", text: $conversation.text, axis: .vertical)
@@ -135,6 +142,7 @@ struct AssistantView: View {
         .shadow(color: Color.black.opacity(0.07), radius: 16, y: 5)
     }
 
+    /// Показывает сообщение с источниками, номером заявки и действиями только для текущей карточки.
     private func bubble(_ message: ChatMessage) -> some View {
         HStack(alignment: .bottom, spacing: 8) {
             if message.isMine { Spacer(minLength: 52) }

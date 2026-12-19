@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Список учебных задач с локальными отметками о выполнении.
 struct DeadlinesView: View {
     @State private var completed: Set<Int> = []
     private let tasks = [
@@ -10,6 +11,7 @@ struct DeadlinesView: View {
         ("Командная презентация", "26 октября, 14:00", "Проект", Color.pink)
     ]
 
+    /// Выводит задачи и пересчитывает количество оставшихся.
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 18) {
@@ -34,6 +36,7 @@ struct DeadlinesView: View {
         }
     }
 
+    /// Показывает прогресс выполнения задач по локальным отметкам.
     private var summary: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
@@ -52,6 +55,7 @@ struct DeadlinesView: View {
         .hseCard(cornerRadius: 22)
     }
 
+    /// Создаёт строку задачи и переключает отметку по её индексу в списке.
     private func deadlineRow(_ index: Int) -> some View {
         Button {
             withAnimation(.snappy) {

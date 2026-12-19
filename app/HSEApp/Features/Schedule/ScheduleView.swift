@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Лента расписания с карточками новостей и учебных дней.
 struct ScheduleView: View {
     private let stories = [
         ("Олимпиады", "StoryScience"),
@@ -8,6 +9,7 @@ struct ScheduleView: View {
         ("Карьера", "StoryCareer")
     ]
 
+    /// Размещает горизонтальную ленту новостей над расписанием по дням.
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 22) {
@@ -35,10 +37,12 @@ struct ScheduleView: View {
     }
 }
 
+/// Обложка новости с заголовком поверх иллюстрации.
 private struct StoryCard: View {
     let title: String
     let image: String
 
+    /// Накладывает заголовок на обложку новости.
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Image(image).resizable().scaledToFill()
@@ -55,7 +59,9 @@ private struct StoryCard: View {
     }
 }
 
+/// Сводка и занятия дополнительного дня расписания.
 private struct ExtraDayCard: View {
+    /// Отображает число занятий и сведения о парах в пятницу.
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -74,8 +80,10 @@ private struct ExtraDayCard: View {
     }
 }
 
+/// Дата и пустое состояние дня без занятий.
 private struct DayCard: View {
     let day: String
+    /// Показывает дату и сообщение об отсутствии занятий.
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text(day).font(.system(size: 16, weight: .bold)).foregroundStyle(HSETheme.secondary)
@@ -87,7 +95,9 @@ private struct DayCard: View {
     }
 }
 
+/// Группа занятий под общим заголовком даты.
 private struct LessonsCard: View {
+    /// Выводит список занятий четверга с разделителями.
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("ЧЕТВЕРГ, 15 ОКТЯБРЯ")
@@ -103,6 +113,7 @@ private struct LessonsCard: View {
     }
 }
 
+/// Номер пары, вид занятия, время, дисциплина и место проведения.
 private struct LessonRow: View {
     let number: String
     let type: String
@@ -111,6 +122,7 @@ private struct LessonRow: View {
     var teacher = "Калмычкова Елена Николаевна"
     var room = "R308, Покровский б-р, д.11"
 
+    /// Группирует номер, тип занятия и время над названием дисциплины и аудиторией.
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {

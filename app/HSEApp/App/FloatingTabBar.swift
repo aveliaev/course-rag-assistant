@@ -1,8 +1,10 @@
 import SwiftUI
 
+/// Плавающая панель с выделенной кнопкой Ворона в центре.
 struct FloatingTabBar: View {
     @Binding var selection: AppTab
 
+    /// Собирает кнопки разделов вокруг кнопки чата.
     var body: some View {
         HStack(spacing: 0) {
             tabButton(.schedule)
@@ -20,6 +22,7 @@ struct FloatingTabBar: View {
         }
     }
 
+    /// Выбирает вкладку и подсвечивает её в панели.
     private func tabButton(_ tab: AppTab) -> some View {
         Button {
             withAnimation(.snappy(duration: 0.25)) { selection = tab }
@@ -45,6 +48,7 @@ struct FloatingTabBar: View {
         .accessibilityLabel(accessibilityName(for: tab))
     }
 
+    /// Открывает чат по нажатию на изображение Ворона.
     private var assistantButton: some View {
         Button {
             withAnimation(.snappy(duration: 0.25)) { selection = .assistant }
@@ -68,6 +72,7 @@ struct FloatingTabBar: View {
         .accessibilityLabel("Помощник Ворон")
     }
 
+    /// Возвращает название вкладки для озвучивания VoiceOver.
     private func accessibilityName(for tab: AppTab) -> String {
         switch tab {
         case .schedule: "Расписание"

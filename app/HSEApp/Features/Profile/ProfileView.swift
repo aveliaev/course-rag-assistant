@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Карточка студента, учебные показатели и доступные сервисы.
 struct ProfileView: View {
     @State private var section = 0
     private let services = [
@@ -12,6 +13,7 @@ struct ProfileView: View {
         ("rublesign.circle.fill", "Договоры и платежи", Color.green)
     ]
 
+    /// Показывает данные профиля и содержимое выбранного раздела.
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 18) {
@@ -42,6 +44,7 @@ struct ProfileView: View {
         }
     }
 
+    /// Показывает сведения о студенте и его фотографию.
     private var profileCard: some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
@@ -64,6 +67,7 @@ struct ProfileView: View {
         .padding(.horizontal, 16)
     }
 
+    /// Группирует учебные показатели студента в сводке профиля.
     private var academicSummary: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("УЧЁБА").font(.caption.bold()).foregroundStyle(HSETheme.secondary)
@@ -87,10 +91,12 @@ struct ProfileView: View {
     }
 }
 
+/// Одно значение из сводки учебных показателей.
 private struct ProfileMetric: View {
     let value: String
     let label: String
     let tint: Color
+    /// Выводит значение показателя рядом с его подписью.
     var body: some View {
         VStack(spacing: 4) {
             Text(value).font(.headline).foregroundStyle(tint)
@@ -103,10 +109,12 @@ private struct ProfileMetric: View {
     }
 }
 
+/// Строка сервиса профиля с цветной иконкой.
 private struct ServiceRow: View {
     let icon: String
     let title: String
     let tint: Color
+    /// Сочетает значок, название сервиса и индикатор перехода.
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: icon)

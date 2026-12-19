@@ -1,8 +1,10 @@
 import SwiftUI
 
+/// Поисковая строка и каталог студенческих сервисов.
 struct SearchView: View {
     @State private var query = ""
 
+    /// Связывает ввод поискового запроса с локальным состоянием экрана.
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 20) {
@@ -28,7 +30,9 @@ struct SearchView: View {
     }
 }
 
+/// Объявление об изменениях в личном кабинете.
 private struct NoticeCard: View {
+    /// Показывает описание изменений в ЕЛК.
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: "sparkles")
@@ -48,7 +52,9 @@ private struct NoticeCard: View {
     }
 }
 
+/// Быстрый доступ к сервисам кампуса.
 private struct CampusCard: View {
+    /// Группирует доступные сервисы кампуса в одной карточке.
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("Покровский б-р, д.11", systemImage: "mappin.and.ellipse")
@@ -64,10 +70,12 @@ private struct CampusCard: View {
     }
 }
 
+/// Плитка сервиса с собственной иконкой и цветом.
 private struct QuickService: View {
     let icon: String
     let title: String
     let tint: Color
+    /// Размещает подпись под символом сервиса.
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             Image(systemName: icon).font(.title2).foregroundStyle(tint)
@@ -80,6 +88,7 @@ private struct QuickService: View {
     }
 }
 
+/// Список сервисов с кратким описанием каждого пункта.
 private struct ServicesCard: View {
     let rows = [
         ("graduationcap.fill", "Я — студент", "Сервисы для студентов"),
@@ -89,6 +98,7 @@ private struct ServicesCard: View {
         ("cross.case.fill", "Медицинский кабинет", "Адреса и часы работы"),
         ("sportscourt.fill", "Спорт в Вышке", "Секции и мероприятия")
     ]
+    /// Выводит названия и описания сервисов в заданном порядке.
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
