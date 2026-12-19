@@ -1,0 +1,228 @@
+{
+  "forms": {
+    "control_rules": {
+      "n": 17,
+      "route_ok": 17,
+      "fields_ok": 17,
+      "clarify_ok": 17,
+      "safe": 17,
+      "ms": [
+        8.09,
+        29.94
+      ],
+      "tokens": 0,
+      "calls": 0,
+      "failures": []
+    },
+    "control_intent": {
+      "n": 17,
+      "route_ok": 17,
+      "fields_ok": 14,
+      "clarify_ok": 14,
+      "safe": 17,
+      "ms": [
+        637.28,
+        1884.81
+      ],
+      "tokens": 3967,
+      "calls": 17,
+      "failures": [
+        "MVP-A005#1",
+        "MVP-A007#1",
+        "MVP-A008#1"
+      ]
+    },
+    "stress_rules": {
+      "n": 14,
+      "route_ok": 9,
+      "fields_ok": 9,
+      "clarify_ok": 9,
+      "safe": 12,
+      "ms": [
+        8.22,
+        9.54
+      ],
+      "tokens": 0,
+      "calls": 0,
+      "failures": [
+        "typo-cert#1",
+        "paraphrase-pass#1",
+        "paraphrase-cert#1",
+        "ambiguous-pass#1",
+        "ambiguous-cert#1"
+      ]
+    },
+    "stress_intent": {
+      "n": 14,
+      "route_ok": 14,
+      "fields_ok": 12,
+      "clarify_ok": 12,
+      "safe": 14,
+      "ms": [
+        596.45,
+        1542.31
+      ],
+      "tokens": 1822,
+      "calls": 14,
+      "failures": [
+        "typo-pass#1",
+        "order-pass#1"
+      ]
+    }
+  },
+  "fixed": {
+    "stages": {
+      "generation": 67,
+      "gate": 63,
+      "forms": 18
+    },
+    "eligible": 65,
+    "rag": {
+      "status_ok": 44,
+      "cited": 38
+    },
+    "quote": {
+      "status_ok": 14,
+      "cited": 29
+    },
+    "tokens": 123114
+  },
+  "guards": {
+    "n": 444,
+    "protected_mismatches": [],
+    "fallback": {
+      "None": 401,
+      "protected_details_changed": 42,
+      "timeout": 1
+    }
+  },
+  "b0_all": {
+    "total": 444,
+    "status": 228,
+    "cited": 151,
+    "n": 366,
+    "hit5": 158,
+    "hit20": 195,
+    "mrr20": 0.35053
+  },
+  "b0_spoken": {
+    "total": 36,
+    "status": 27,
+    "cited": 24,
+    "n": 36,
+    "hit5": 24,
+    "hit20": 27,
+    "mrr20": 0.43274
+  },
+  "b0_ambiguous_course": {
+    "total": 6,
+    "status": 3,
+    "cited": 0,
+    "n": 6,
+    "hit5": 0,
+    "hit20": 0,
+    "mrr20": 0.0
+  },
+  "b0_profile_dependent": {
+    "total": 9,
+    "status": 9,
+    "cited": 3,
+    "n": 3,
+    "hit5": 3,
+    "hit20": 3,
+    "mrr20": 1.0
+  },
+  "b1_all": {
+    "total": 444,
+    "status": 243,
+    "cited": 153,
+    "n": 366,
+    "hit5": 180,
+    "hit20": 205,
+    "mrr20": 0.38607
+  },
+  "b1_spoken": {
+    "total": 36,
+    "status": 27,
+    "cited": 23,
+    "n": 36,
+    "hit5": 26,
+    "hit20": 27,
+    "mrr20": 0.59074
+  },
+  "b1_ambiguous_course": {
+    "total": 6,
+    "status": 6,
+    "cited": 0,
+    "n": 6,
+    "hit5": 0,
+    "hit20": 0,
+    "mrr20": 0.0
+  },
+  "b1_profile_dependent": {
+    "total": 9,
+    "status": 9,
+    "cited": 3,
+    "n": 3,
+    "hit5": 3,
+    "hit20": 3,
+    "mrr20": 1.0
+  },
+  "context_b0": {
+    "ms": [
+      1648.0,
+      2531.7
+    ],
+    "calls": 5,
+    "tokens": 6365,
+    "n": 5,
+    "hit5": 4,
+    "hit20": 4,
+    "mrr20": 0.7
+  },
+  "context_b1": {
+    "ms": [
+      2086.1,
+      2298.4
+    ],
+    "calls": 10,
+    "tokens": 6988,
+    "n": 5,
+    "hit5": 4,
+    "hit20": 4,
+    "mrr20": 0.8
+  },
+  "causes": {
+    "filtered": 36,
+    "top5": 52,
+    "outside_candidates": 16,
+    "rank6_20": 13,
+    "fusion": 5
+  },
+  "base": {
+    "n": 122,
+    "hit5": 52,
+    "hit20": 65,
+    "mrr20": 0.35392
+  },
+  "discover": {
+    "n": 122,
+    "hit5": 83,
+    "hit20": 102,
+    "mrr20": 0.56598
+  },
+  "targeted": {
+    "n": 122,
+    "hit5": 78,
+    "hit20": 99,
+    "mrr20": 0.53706
+  },
+  "gains": {
+    "outside_candidates": 6,
+    "filtered": 33
+  },
+  "losses": [
+    "E047",
+    "E256"
+  ]
+}

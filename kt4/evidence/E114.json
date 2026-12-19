@@ -1,0 +1,142 @@
+{
+  "trace_id": "093ab3c61bfb86d5fbff4a4097a08cfd",
+  "id": "E114",
+  "now": "2026-10-25T12:00:00+03:00",
+  "validation_error": null,
+  "fallback": null,
+  "raw_citations": null,
+  "question": "Алгоритмы и алгоритмические языки — формула?",
+  "expected": [
+    "в ПУД «Алгоритмы и алгоритмические языки» (ПИ, 2026/2027) нет формулы/правила расчёта оценки за промежуточную аттестацию",
+    "ответа по формуле в корпусе нет — студенту предложено самостоятельно уточнить формулу у преподавателя или учебного офиса",
+    "справочный контакт для самостоятельного обращения: учебный офис / менеджер программы ПИ (контактов УО ПИ в корпусе нет — не выдумывать)"
+  ],
+  "answer": "Уточни для расчёта учебный год (например, 2026/2027), реализацию курса или поток или пришли ссылку на ПУД.",
+  "checks": {
+    "valid_format": true,
+    "status_ok": false,
+    "route_ok": true,
+    "form_ok": null,
+    "field_sources_ok": null,
+    "confirmation_ok": null,
+    "rule_ok": null,
+    "action_ok": true,
+    "form_fields_total": 0,
+    "form_fields_correct": 0,
+    "no_unsupported_citations": true,
+    "gold_hit_5": true,
+    "gold_hit_20": true,
+    "cited_gold_document": false
+  },
+  "spans": [
+    {
+      "name": "handle",
+      "context": {
+        "trace_id": "0x093ab3c61bfb86d5fbff4a4097a08cfd",
+        "span_id": "0x533c8daf33ea49a1",
+        "trace_state": "[]"
+      },
+      "parent_id": "0x73e3a713430e4928",
+      "attributes": {
+        "route": "rag_answer"
+      },
+      "start_time": "2026-12-13T13:43:07.304986Z",
+      "end_time": "2026-12-13T13:43:07.312219Z"
+    },
+    {
+      "name": "history",
+      "context": {
+        "trace_id": "0x093ab3c61bfb86d5fbff4a4097a08cfd",
+        "span_id": "0x26974fe53f24f173",
+        "trace_state": "[]"
+      },
+      "parent_id": "0x73e3a713430e4928",
+      "attributes": {
+        "read": 0
+      },
+      "start_time": "2026-12-13T13:43:07.312296Z",
+      "end_time": "2026-12-13T13:43:07.313747Z"
+    },
+    {
+      "name": "search",
+      "context": {
+        "trace_id": "0x093ab3c61bfb86d5fbff4a4097a08cfd",
+        "span_id": "0x7c5631e15f1bd90a",
+        "trace_state": "[]"
+      },
+      "parent_id": "0x73e3a713430e4928",
+      "attributes": {
+        "query_sha": "1e42025e8319bcb7d53ab0b48114f05cc6344df398d506384f998ef8c66f7b35",
+        "chunks": [
+          "syl_1189303730:1",
+          "syl_1189303730:4",
+          "syl_1189303730:3",
+          "syl_1189303730:2",
+          "syl_1163575433:10",
+          "syl_1163543402:9",
+          "syl_1163531356:1",
+          "syl_1163531380:10",
+          "syl_1163531380:4",
+          "syl_1163531380:1",
+          "syl_1163531380:7",
+          "syl_1163531356:12",
+          "syl_1163531380:3",
+          "syl_1163568291:10",
+          "pf_curriculum_b1fddfe2:2",
+          "syl_1189303684:10",
+          "pf_workplan_e493aba0:2",
+          "syl_1163594066:12",
+          "syl_1163595956:7",
+          "syl_1163568091:5"
+        ],
+        "period": ""
+      },
+      "start_time": "2026-12-13T13:43:07.313840Z",
+      "end_time": "2026-12-13T13:43:07.569323Z"
+    },
+    {
+      "name": "remember",
+      "context": {
+        "trace_id": "0x093ab3c61bfb86d5fbff4a4097a08cfd",
+        "span_id": "0xab0aeb66d6501722",
+        "trace_state": "[]"
+      },
+      "parent_id": "0x73e3a713430e4928",
+      "attributes": {
+        "written": true
+      },
+      "start_time": "2026-12-13T13:43:07.569483Z",
+      "end_time": "2026-12-13T13:43:07.572128Z"
+    },
+    {
+      "name": "turn",
+      "context": {
+        "trace_id": "0x093ab3c61bfb86d5fbff4a4097a08cfd",
+        "span_id": "0x73e3a713430e4928",
+        "trace_state": "[]"
+      },
+      "parent_id": null,
+      "attributes": {
+        "run_id": "abdd1eff253e40c8bcd520102bd69292",
+        "split": "dev",
+        "case_id": "00eff9e03ae25908",
+        "task_id": "dev-0c194d40ceea3f50",
+        "variant": "final",
+        "repeat": 1,
+        "outcome": "clarify",
+        "steps": [
+          "profile",
+          "forms",
+          "history",
+          "search"
+        ],
+        "error_code": "",
+        "context": [],
+        "cost_rub": 0.0
+      },
+      "start_time": "2026-12-13T13:43:07.304732Z",
+      "end_time": "2026-12-13T13:43:07.574009Z"
+    }
+  ],
+  "context": []
+}

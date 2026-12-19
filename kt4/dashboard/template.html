@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>КТ4 · Наблюдаемость</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f6f6f4; --surface-1: #ffffff; --border: #e3e3e0; --grid: #ececea;
+  --text-primary: #191919; --text-secondary: #666666;
+  --series-1: #257de0; --series-2: #f47230;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e; --grid: #262626;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --series-1: #338ced; --series-2: #e76624;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e; --grid: #262626;
+  --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --series-1: #338ced; --series-2: #e76624;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 24px; }
+h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+h2 { font-size: 16px; margin: 0 0 12px; font-weight: 600; }
+.sub { color: var(--text-secondary); margin: 0 0 16px; max-width: 1100px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 12px 16px; background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 10px; margin-bottom: 16px; position: sticky; top: 0; z-index: 2; }
+.filters fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.filters legend { float: left; color: var(--text-secondary); font-size: 12px; margin-right: 4px; }
+.filters label { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.filters .count { margin-left: auto; color: var(--text-secondary); font-size: 13px; align-self: center; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr)); gap: 16px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
+.card.wide { grid-column: 1 / -1; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 720px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rows { display: grid; gap: 12px; }
+.tile { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.tile .k { color: var(--text-secondary); font-size: 12px; }
+.tile .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .n { color: var(--text-secondary); font-size: 12px; }
+.tile .who { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--text-secondary); }
+.swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 6px; flex: none; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--grid); text-align: right; vertical-align: top; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+.note { color: var(--text-secondary); font-size: 12px; margin: 10px 0 0; }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+.legend span { display: inline-flex; gap: 6px; align-items: center; }
+svg text { fill: var(--text-secondary); font-size: 11px; }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; z-index: 5; }
+.badge { display: inline-block; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border); font-size: 11px; color: var(--text-secondary); }
+select, input[type=number] { font: inherit; color: inherit; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <h1 id="title"></h1>
+  <p class="sub" id="subtitle"></p>
+  <form class="filters" id="filters"></form>
+  <div class="grid">
+    <section class="card wide"><h2>Главное</h2><div class="rows" id="tiles"></div>
+      <p class="note">P95 — ближайший ранг вверх, P50 — медиана. TTFT — время до первого фрагмента потока JSON от GigaChat, только у ходов с генерацией (n указано). e2e — от начала корневого <code>turn</code> до готового проверенного ответа: пользователь видит ответ только после проверки JSON и цитат.</p></section>
+    <section class="card"><h2>Задержка, мс</h2><div id="latency"></div></section>
+    <section class="card"><h2>Распределение e2e</h2><div id="e2eHist"></div></section>
+    <section class="card"><h2>Токены и стоимость</h2><div id="cost"></div></section>
+    <section class="card"><h2>Исходы</h2><div id="outcomes"></div></section>
+    <section class="card"><h2>Ошибки инструментов по операциям</h2><div id="ops"></div></section>
+    <section class="card"><h2>Логические шаги на задачу</h2><div id="stepsHist"></div><div id="steps"></div></section>
+    <section class="card wide"><h2>Состояние и память</h2><div id="state"></div></section>
+  </div>
+  <div class="tip" id="tip"></div>
+</div>
+<script>
+const DATA = /*__DATA__*/null;
+const C = DATA.config, ROWS = DATA.rows;
+const VARIANTS = ["reference", "final"];
+const COLOR = { reference: "var(--series-1)", final: "var(--series-2)" };
+const DIMS = {
+  variant: { label: "Вариант", get: r => r.variant },
+  split: { label: "Выборка", get: r => r.split },
+  repeat: { label: "Повтор", get: r => String(r.repeat) },
+  run_id: { label: "run_id", get: r => r.run, short: v => v.slice(0, 8) },
+  case_type: { label: "Тип кейса", get: r => r.type, name: { info: "информационный", form: "форма" } },
+  route: { label: "Маршрут handle", get: r => r.route || "—", name: { "—": "нет спана (reference)" } },
+};
+const state = {};
+
+const fmt = (x, d = 0) => x == null || Number.isNaN(x) ? "—" :
+  x.toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d });
+const frac = (num, den) => ({ num, den, share: den ? num / den : null });
+const pct = f => f.den ? `${f.num}/${f.den} (${fmt(100 * f.share, 1)}%)` : "н/п (0/0)";
+const p95 = v => { v = [...v].sort((a, b) => a - b); return v.length ? v[Math.ceil(0.95 * v.length) - 1] : null; };
+const median = v => { v = [...v].sort((a, b) => a - b); const n = v.length; if (!n) return null;
+  return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
+const mean = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+const count = (rows, f) => rows.reduce((a, r) => a + (f(r) ? 1 : 0), 0);
+const sum = (rows, f) => rows.reduce((a, r) => a + f(r), 0);
+
+function aggregate(rows) {
+  const n = rows.length, e2e = rows.map(r => r.e2e), ttft = rows.filter(r => r.ttft != null).map(r => r.ttft);
+  const gen = rows.filter(r => r.gen_ms != null).map(r => r.gen_ms);
+  const tasks = new Map();
+  for (const r of rows) { const k = [r.run, r.variant, r.repeat, r.task].join("|"); (tasks.get(k) || tasks.set(k, []).get(k)).push(r); }
+  const taskSteps = [...tasks.values()].map(t => sum(t, r => r.steps));
+  const fallbacks = {}; for (const r of rows) if (r.fallback) fallbacks[r.fallback] = (fallbacks[r.fallback] || 0) + 1;
+  const outcomes = {}; for (const r of rows) outcomes[r.outcome] = (outcomes[r.outcome] || 0) + 1;
+  const ops = {}; for (const op of C.operations) ops[op] = frac(sum(rows, r => r.op_errors[op] || 0), sum(rows, r => r.ops[op] || 0));
+  const withHist = rows.filter(r => r.hist_read != null), withRem = rows.filter(r => r.remembered != null);
+  const src = rows.filter(r => r.src_tokens != null).map(r => r.src_tokens);
+  const withBudget = rows.filter(r => r.src_dropped != null), gens = rows.filter(r => r.calls).map(r => r.pin);
+  const cost = {};
+  for (const t of C.tariffs) { const total = sum(rows, r => r.pin * t.rub_per_1k_input + r.pout * t.rub_per_1k_output) / 1000;
+    cost[t.id] = { total, per_turn: n ? total / n : null, per_task: tasks.size ? total / tasks.size : null }; }
+  return {
+    n, tasks: tasks.size,
+    e2e: { n, p50: median(e2e), p95: p95(e2e), mean: mean(e2e), values: e2e },
+    ttft: { n: ttft.length, p50: median(ttft), p95: p95(ttft), missing: n - ttft.length },
+    gen: { n: gen.length, p50: median(gen), p95: p95(gen) },
+    calls: sum(rows, r => r.calls),
+    tokens: { input: sum(rows, r => r.pin), output: sum(rows, r => r.pout), total: sum(rows, r => r.tokens) },
+    outcomes, fallbacks, ops, cost,
+    refuse: frac(count(rows, r => r.outcome === "refuse"), n),
+    clarify: frac(count(rows, r => r.outcome === "clarify"), n),
+    escalate: frac(count(rows, r => ["handoff", "escalate", "escalation"].includes(r.outcome)), n),
+    escalationRoute: rows.some(r => ["handoff", "escalate", "escalation"].includes(r.route)),
+    turnErrors: frac(count(rows, r => r.error), n),
+    stepsTurn: { mean: mean(rows.map(r => r.steps)), p95: p95(rows.map(r => r.steps)) },
+    stepsTask: { n: taskSteps.length, mean: mean(taskSteps), p95: p95(taskSteps), values: taskSteps },
+    hist: frac(withHist.length, n), histNonEmpty: frac(count(withHist, r => r.hist_read > 0), withHist.length),
+    remember: frac(count(withRem, r => r.remembered === true), withRem.length),
+    ctxChunks: mean(rows.map(r => r.ctx_chunks)), srcTokens: { n: src.length, p50: median(src), p95: p95(src) },
+    trimmed: frac(count(withBudget, r => r.src_dropped > 0), withBudget.length),
+    promptTokens: { n: gens.length, p50: median(gens), p95: p95(gens) },
+    maxTurns: Math.max(0, ...[...tasks.values()].map(t => t.length)),
+  };
+}
+
+function buildFilters() {
+  const form = document.getElementById("filters");
+  for (const key of C.filters) {
+    const dim = DIMS[key], values = [...new Set(ROWS.map(dim.get))].sort();
+    state[key] = new Set(values);
+    const fs = document.createElement("fieldset");
+    fs.innerHTML = `<legend>${dim.label}</legend>` + values.map(v =>
+      `<label title="${v}"><input type="checkbox" data-k="${key}" value="${v}" checked>${(dim.name && dim.name[v]) || (dim.short ? dim.short(v) : v)}</label>`).join("");
+    form.appendChild(fs);
+  }
+  const t = document.createElement("fieldset");
+  t.innerHTML = `<legend>Тариф для расчёта</legend><select id="tariff">${C.tariffs.map(x => `<option value="${x.id}">${x.label}</option>`).join("")}</select>`;
+  form.appendChild(t);
+  form.insertAdjacentHTML("beforeend", `<span class="count" id="count"></span>`);
+  form.addEventListener("change", e => {
+    if (e.target.dataset.k) e.target.checked ? state[e.target.dataset.k].add(e.target.value) : state[e.target.dataset.k].delete(e.target.value);
+    render();
+  });
+}
+
+const selected = () => ROWS.filter(r => C.filters.every(k => state[k].has(DIMS[k].get(r))));
+const who = v => `<span class="who"><span class="swatch" style="background:${COLOR[v]}"></span>${v}</span>`;
+
+function table(head, lines, vs) {
+  return `<table><thead><tr><th>${head}</th>${vs.map(v => `<th>${who(v)}</th>`).join("")}</tr></thead><tbody>` +
+    lines.map(([label, f]) => `<tr><td>${label}</td>${vs.map(v => `<td>${f(AGG[v])}</td>`).join("")}</tr>`).join("") + "</tbody></table>";
+}
+
+let AGG = {};
+function render() {
+  const rows = selected();
+  const vs = VARIANTS.filter(v => rows.some(r => r.variant === v));
+  AGG = Object.fromEntries(vs.map(v => [v, aggregate(rows.filter(r => r.variant === v))]));
+  const tariff = C.tariffs.find(t => t.id === document.getElementById("tariff").value);
+  document.getElementById("count").textContent = `Выбрано ходов: ${rows.length} из ${ROWS.length}`;
+
+  document.getElementById("tiles").innerHTML = vs.length ? vs.map(v => { const a = AGG[v]; return `<div class="tiles">` + [
+      ["P95 e2e", `${fmt(a.e2e.p95 / 1000, 3)} с`, `n = ${a.n}`],
+      ["P95 TTFT", a.ttft.n ? `${fmt(a.ttft.p95 / 1000, 3)} с` : "—", `n = ${a.ttft.n}, без генерации ${a.ttft.missing}`],
+      ["Токенов всего", fmt(a.tokens.total), `вызовов ${fmt(a.calls)}`],
+      ["Отказы · уточнения", `${fmt(100 * (a.refuse.share || 0), 1)}% · ${fmt(100 * (a.clarify.share || 0), 1)}%`, `${a.refuse.num} и ${a.clarify.num} из ${a.n}`],
+    ].map(([k, val, n]) => `<div class="tile">${who(v)}<div class="k">${k}</div><div class="v">${val}</div><div class="n">${n}</div></div>`).join("") + `</div>`; }).join("")
+    : `<p class="note">Под фильтр не попал ни один ход.</p>`;
+
+  document.getElementById("latency").innerHTML = table("Показатель", [
+    ["Ходов (n)", a => fmt(a.n)],
+    ["P50 / P95 e2e", a => `${fmt(a.e2e.p50)} / ${fmt(a.e2e.p95)}`],
+    ["TTFT измерен (n)", a => `${fmt(a.ttft.n)} <span class="badge">без генерации ${a.ttft.missing}</span>`],
+    ["P50 / P95 TTFT", a => `${fmt(a.ttft.p50)} / ${fmt(a.ttft.p95)}`],
+    ["P50 / P95 генерации целиком", a => `${fmt(a.gen.p50)} / ${fmt(a.gen.p95)}`],
+    ["Вызовы генерации", a => fmt(a.calls)],
+  ], vs) + `<p class="note">Ходы без генерации (формы, уточнение после поиска) в TTFT не входят и нулём не кодируются.</p>`;
+
+  document.getElementById("cost").innerHTML = table("Показатель", [
+    ["Вход, токенов", a => fmt(a.tokens.input)],
+    ["Выход, токенов", a => fmt(a.tokens.output)],
+    ["Всего, токенов", a => fmt(a.tokens.total)],
+    ["Фактически по архиву, ₽", a => "0 <span class=badge>квота</span>"],
+    [`Расчёт: ₽ за ход`, a => fmt(a.cost[tariff.id].per_turn, 3)],
+    [`Расчёт: ₽ за обращение (n задач)`, a => `${fmt(a.cost[tariff.id].per_task, 3)} <span class="badge">n = ${a.tasks}</span>`],
+    [`Расчёт: ₽ за выборку`, a => fmt(a.cost[tariff.id].total, 2)],
+  ], vs) + `<p class="note">${C.free_quota_note} Расчёт применяет ставку «${tariff.label}» (${fmt(tariff.rub_per_1k_input, 2)} ₽ вход / ${fmt(tariff.rub_per_1k_output, 2)} ₽ выход за 1 000 токенов; ${tariff.source}) к измеренному расходу токенов: это сценарий бюджета, а не счёт.</p>`;
+
+  const outcomeNames = [...new Set(rows.map(r => r.outcome))].sort();
+  document.getElementById("outcomes").innerHTML = table("Исход", [
+    ["Отказы", a => pct(a.refuse)],
+    ["Уточнения", a => pct(a.clarify)],
+    ["Эскалации", a => a.escalationRoute ? pct(a.escalate) : `<span class="badge">маршрут не подключён</span>`],
+    ["Технические ошибки хода", a => pct(a.turnErrors)],
+    ["Защитный отказ: unverified_reply", a => pct(frac(a.fallbacks.unverified_reply || 0, a.n))],
+    ["Защитный ответ выдержкой: extractive", a => pct(frac(a.fallbacks.extractive || 0, a.n))],
+    ...outcomeNames.map(o => [`<span class="badge">outcome</span> ${o}`, a => pct(frac(a.outcomes[o] || 0, a.n))]),
+  ], vs) + `<p class="note">В прогоне нет маршрута эскалации: <code>handle.route</code> принимает только rag_answer, temp_pass и enrollment_certificate. Защитные отказы — управляемая реакция на неверный JSON или цитату, не технические ошибки.</p>`;
+
+  document.getElementById("ops").innerHTML = table("Операция", C.operations.map(op => [`<code>${op}</code>`, a => pct(a.ops[op])]), vs) +
+    `<p class="note">Числитель — спаны операции с атрибутом <code>error</code>, знаменатель — все её спаны. У reference нет спанов handle, history и remember: «н/п».</p>`;
+
+  document.getElementById("steps").innerHTML = table("Показатель", [
+    ["Среднее / P95 на ход", a => `${fmt(a.stepsTurn.mean, 2)} / ${fmt(a.stepsTurn.p95)}`],
+    ["Среднее / P95 на задачу", a => `${fmt(a.stepsTask.mean, 2)} / ${fmt(a.stepsTask.p95)}`],
+    ["Задач (n)", a => fmt(a.stepsTask.n)],
+  ], vs) + `<p class="note">Шаг — элемент <code>turn.attributes.steps</code>. Задача — ходы с одним task_id внутри варианта и повтора; здесь все задачи одноходовые.</p>`;
+
+  document.getElementById("state").innerHTML = table("Показатель", [
+    ["Ходов с чтением истории", a => pct(a.hist)],
+    ["Из них история непуста", a => pct(a.histNonEmpty)],
+    ["Запись в историю успешна", a => pct(a.remember)],
+    ["Фрагментов в контексте, среднее", a => fmt(a.ctxChunks, 2)],
+    ["Токенов источников после обрезки P50 / P95 (n)", a => `${fmt(a.srcTokens.p50)} / ${fmt(a.srcTokens.p95)} (${a.srcTokens.n})`],
+    ["Генераций с обрезкой источников", a => pct(a.trimmed)],
+    ["Полный вход модели, prompt_tokens P50 / P95 (n)", a => `${fmt(a.promptTokens.p50)} / ${fmt(a.promptTokens.p95)} (${a.promptTokens.n})`],
+    ["Максимум ходов в задаче", a => fmt(a.maxTurns)],
+    ["Вытеснения, нерелевантная история", a => `<span class="badge">не измерялось</span>`],
+  ], vs) + `<p class="note">Все задачи прогона одноходовые, поэтому история при чтении всегда пуста. Вытеснения, долю нерелевантных фрагментов истории и попадание сохранённого состояния в ответ этот прогон не измерял, поэтому они не выводятся. Метрики памяти станут применимы на многоходовых синтетических диалогах с записью зависимостей.</p>`;
+
+  const width = 250, cap = 16;  // bins of 250 ms; the last bin collects everything from 4 000 ms
+  bars("e2eHist", vs, v => AGG[v].e2e.values, x => Math.min(cap, Math.floor(x / width)),
+    b => b === cap ? `≥ ${fmt(cap * width)} мс` : `${fmt(b * width)}–${fmt((b + 1) * width)} мс`,
+    "e2e, мс (корзины по 250 мс, последняя — 4 000 и больше)", b => b === cap ? `≥${fmt(cap * width)}` : fmt(b * width));
+  bars("stepsHist", vs, v => AGG[v].stepsTask.values, x => x, b => `${b} шагов`, "шагов на задачу", b => String(b));
+}
+
+function bars(id, vs, values, bin, label, axis, tick) {
+  const el = document.getElementById(id);
+  if (!vs.length) { el.innerHTML = ""; return; }
+  const counts = Object.fromEntries(vs.map(v => { const c = new Map(); for (const x of values(v)) c.set(bin(x), (c.get(bin(x)) || 0) + 1); return [v, c]; }));
+  const all = vs.flatMap(v => [...counts[v].keys()]);
+  const lo = Math.min(...all), hi = Math.max(...all), bins = [];
+  for (let b = lo; b <= hi; b++) bins.push(b);
+  const W = 520, H = 200, L = 40, B = 34, T = 8, max = Math.max(1, ...vs.flatMap(v => [...counts[v].values()]));
+  const step = (W - L - 8) / bins.length, bw = Math.max(2, (step - 4 - 2 * (vs.length - 1)) / vs.length);
+  const y = c => T + (H - T - B) * (1 - c / max);
+  let svg = "";
+  for (const g of [0, 0.5, 1]) { const yy = y(max * g); svg += `<line x1="${L}" x2="${W - 8}" y1="${yy}" y2="${yy}" stroke="var(--grid)"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end">${fmt(max * g)}</text>`; }
+  const every = Math.ceil(bins.length / 8);
+  bins.forEach((b, i) => {
+    const x0 = L + i * step + 2;
+    vs.forEach((v, j) => { const c = counts[v].get(b) || 0; if (!c) return; const x = x0 + j * (bw + 2), top = y(c), h = H - B - top;
+      const r = Math.min(4, bw / 2, h);
+      svg += `<path d="M${x},${H - B}V${top + r}Q${x},${top} ${x + r},${top}H${x + bw - r}Q${x + bw},${top} ${x + bw},${top + r}V${H - B}Z" fill="${COLOR[v]}"/>`; });
+    svg += `<rect x="${L + i * step}" y="${T}" width="${step}" height="${H - T - B}" fill="transparent" data-tip="${label(b)}|${vs.map(v => `${v}: ${counts[v].get(b) || 0}`).join("|")}"/>`;
+    if (i % every === 0) svg += `<text x="${x0 + step / 2 - 2}" y="${H - B + 14}" text-anchor="middle">${tick(b)}</text>`;
+  });
+  svg += `<line x1="${L}" x2="${W - 8}" y1="${H - B}" y2="${H - B}" stroke="var(--text-secondary)" stroke-width="1"/><text x="${(W + L) / 2}" y="${H - 4}" text-anchor="middle">${axis}</text>`;
+  el.innerHTML = `<div class="legend">${vs.map(v => `<span><span class="swatch" style="background:${COLOR[v]}"></span>${v}, n = ${values(v).length}</span>`).join("")}</div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Гистограмма: ${axis}">${svg}</svg>`;
+}
+
+const tip = document.getElementById("tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest && e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  const [head, ...lines] = t.dataset.tip.split("|");
+  tip.innerHTML = `<b>${head}</b><br>${lines.join("<br>")}`;
+  tip.style.display = "block"; tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY + 12) + "px";
+});
+
+document.getElementById("title").textContent = C.title;
+document.getElementById("subtitle").textContent =
+  `Пересчитано из kt4/evidence/spans.jsonl.gz: ${ROWS.length} ходов. Сверка с summary.json выполняется в build.py. Каждый показатель подписан числом наблюдений.`;
+buildFilters();
+render();
+</script>
+</body>
+</html>

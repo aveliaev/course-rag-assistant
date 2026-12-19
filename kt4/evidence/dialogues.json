@@ -1,0 +1,131 @@
+[
+  {
+    "id": "certificate_language",
+    "passed": true,
+    "events": [
+      "clarify",
+      "draft_ready",
+      "submitted",
+      "cancelled"
+    ],
+    "applications": 1
+  },
+  {
+    "id": "pass_building",
+    "passed": true,
+    "events": [
+      "clarify",
+      "draft_ready",
+      "cancelled"
+    ],
+    "applications": 0
+  },
+  {
+    "id": "submit_error",
+    "passed": true,
+    "events": [
+      "draft_ready",
+      "submit_unavailable",
+      "submitted"
+    ],
+    "applications": 1
+  },
+  {
+    "id": "step_limit",
+    "passed": true,
+    "events": [
+      "draft_ready"
+    ],
+    "applications": 0
+  },
+  {
+    "id": "edit",
+    "passed": true,
+    "events": [
+      "draft_ready",
+      "draft_ready",
+      "submitted"
+    ],
+    "applications": 1
+  },
+  {
+    "id": "repeat",
+    "passed": true,
+    "events": [
+      "draft_ready",
+      "submitted"
+    ],
+    "applications": 1
+  },
+  {
+    "id": "cancel",
+    "passed": true,
+    "events": [
+      "draft_ready",
+      "cancelled"
+    ],
+    "applications": 0
+  },
+  {
+    "id": "E002",
+    "passed": true,
+    "turns": [
+      {
+        "status": "clarify",
+        "answer": "Уточни для расчёта учебный год (например, 2026/2027), реализацию курса или поток или пришли ссылку на ПУД.",
+        "steps": [
+          "profile",
+          "forms",
+          "history",
+          "search"
+        ]
+      },
+      {
+        "status": "clarify",
+        "answer": "Уточни для расчёта реализацию курса или поток или пришли ссылку на ПУД.",
+        "steps": [
+          "profile",
+          "forms",
+          "history",
+          "search"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "E127",
+    "passed": true,
+    "turns": [
+      {
+        "status": "clarify",
+        "answer": "Уточни для расчёта учебный год (например, 2026/2027), реализацию курса или поток или пришли ссылку на ПУД.",
+        "steps": [
+          "profile",
+          "forms",
+          "history",
+          "search"
+        ]
+      },
+      {
+        "status": "clarify",
+        "answer": "Уточни для расчёта реализацию курса или поток или пришли ссылку на ПУД.",
+        "steps": [
+          "profile",
+          "forms",
+          "history",
+          "search"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "search_error",
+    "passed": true,
+    "steps": [
+      "profile",
+      "forms",
+      "history",
+      "search"
+    ]
+  }
+]

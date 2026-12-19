@@ -1,0 +1,11 @@
+{
+  "source_case": "E114",
+  "task_id": "replay-E114",
+  "student": "demo-student-001",
+  "variant": "final",
+  "now": "2026-10-25T12:00:00+03:00",
+  "turns": [
+    {"text": "Алгоритмы и алгоритмические языки — формула?"},
+    {"text": "2026/2027"}
+  ]
+}

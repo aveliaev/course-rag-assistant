@@ -5,9 +5,10 @@ import json
 from pathlib import Path
 
 from fkn_assistant.config import REPO, RESOURCES
+from fkn_assistant.course_search import CourseSearch
 from fkn_assistant.evaluation.dataset import snapshot
 from fkn_assistant.providers.gigachat import GigaChat
-from fkn_assistant.rag import Rag, Search
+from fkn_assistant.rag import Rag
 from fkn_assistant.retrieval_config import calibration
 
 
@@ -32,8 +33,9 @@ def main():
         parser.error("Требуется ID синтетического профиля КТ2.")
     event = json.loads(args.button_json.read_text()) if args.button_json else None
     app = Rag(
-        Search(args.repo),
+        CourseSearch(args.repo),
         GigaChat(REPO / ".env", RESOURCES / "russian_trusted_root_ca_pem.crt"),
+        final=True,
         threshold=calibration()["threshold"],
     )
     answer, trace = app.turn(
