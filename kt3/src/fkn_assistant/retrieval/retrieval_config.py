@@ -3,9 +3,10 @@
 import ast
 import json
 from hashlib import sha256
+from pathlib import Path
 
 from fkn_assistant.config import PACKAGE
-from fkn_assistant.index import MANIFEST
+from fkn_assistant.index import INDEX_FORMAT, MANIFEST
 
 
 def _executable_ast(node: ast.AST) -> str:
@@ -44,10 +45,14 @@ def search_fingerprint() -> str:
     return sha256("\n".join(retrieval_nodes).encode()).hexdigest()
 
 
-def calibration() -> dict:
+def calibration(path: Path | None = None) -> dict:
     """Возвращает порог лишь для совпадающих версии коллекции и логики поиска."""
     manifest = json.loads(MANIFEST.read_text())
-    data = json.loads(MANIFEST.with_name("retrieval.json").read_text())
+    if manifest.get("index_format") != INDEX_FORMAT:
+        raise ValueError(
+            "Формат индекса изменился. Запусти fkn-index и повтори калибровку."
+        )
+    data = json.loads((path or MANIFEST.with_name("retrieval.json")).read_text())
     if (
         data["collection"] != manifest["collection"]
         or data["search_code"] != search_fingerprint()

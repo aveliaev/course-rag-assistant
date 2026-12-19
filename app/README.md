@@ -26,7 +26,7 @@ make ios-tools
 
 ## Подготовка
 
-Понадобятся Xcode с симулятором iPhone (iOS 17 или новее), Git, Docker Compose, uv и доступ к модели. Выполняй команды из корня полного клона. Если [окружение и индекс КТ3](../kt3/README.md) уже готовы, запусти контейнеры. При переходе со старой структуры один раз [обнови файл калибровки](../docs/architecture.md#если-индекс-уже-собран-до-реорганизации).
+Понадобятся Xcode с симулятором iPhone (iOS 17 или новее), Git, Docker Compose, uv и доступ к модели. Выполняй команды из корня полного клона. Если [окружение и индекс КТ3](../kt3/README.md) уже готовы, запусти контейнеры. Если индекс собран до обновления обработки DOCX, [повтори сборку и калибровку](../docs/architecture.md#обновление-индекса).
 
 ~~~sh
 git fetch origin kt-2
@@ -35,7 +35,7 @@ uv pip sync --require-hashes --python kt3/.venv/bin/python kt3/infra/requirement
 uv pip install --python kt3/.venv/bin/python --no-deps --editable ./kt3
 docker compose -f kt3/infra/compose.yaml up -d --wait
 kt3/.venv/bin/fkn-index
-cp kt3/infra/retrieval-calibration.json kt3/.cache/retrieval.json
+kt3/.venv/bin/fkn-eval --variant rag-b0 --dataset calibrate --output kt3/runs/docx-index/calibration
 ~~~
 
 Задай `GIGACHAT_CREDENTIALS` в окружении сервера или файле `.env` в корне клона. Этот файл исключён из Git. В полном режиме каждое новое текстовое сообщение передаётся GigaChat вместе с кратким контекстом. Туда могут входить четыре предыдущие реплики студента, названия открытых форм, незавершённая просьба добавить дедлайн и сведения о выбранном занятии. При поиске по документам модель дополнительно получает контекст RAG. Используй тестовые данные.
