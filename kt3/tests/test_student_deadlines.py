@@ -13,6 +13,7 @@ from fkn_assistant.applications.deadlines import (
     is_deadline_write,
     needs_lesson,
     parse_deadline,
+    specify_lesson,
 )
 from fkn_assistant.applications.forms import DSN
 
@@ -94,6 +95,102 @@ class DeadlineParsingTests(unittest.TestCase):
                 self.assertIsNone(parsed.error)
                 self.assertEqual(parsed.title, title)
                 self.assertEqual(parsed.due, datetime.fromisoformat(iso + ":00+03:00"))
+
+    def test_colloquial_word_order(self):
+        """Срок и вежливое обращение не попадают в название, независимо от порядка."""
+        for text, title, iso in (
+            (
+                "Внеси в задачи проверить расчёты до вторника в шесть вечера",
+                "Проверить расчёты",
+                "2026-12-22T18:00",
+            ),
+            (
+                "Через тридцать семь минут, напомни сделать перерыв, пожалуйста",
+                "Сделать перерыв",
+                "2026-12-19T12:37",
+            ),
+            (
+                "Завтра в полдень напомни пройти опрос",
+                "Пройти опрос",
+                "2026-12-20T12:00",
+            ),
+            (
+                "Поставь на понедельник на 16:40 напоминание зарядить ноутбук",
+                "Зарядить ноутбук",
+                "2026-12-21T16:40",
+            ),
+            (
+                "Впиши в список дел переслать отзыв к полудню 9 января",
+                "Переслать отзыв",
+                "2027-01-09T12:00",
+            ),
+            (
+                "В пятницу в 8 утра напомни взять форму",
+                "Взять форму",
+                "2026-12-25T08:00",
+            ),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_deadline_write(text))
+                self.assertFalse(needs_lesson(text))
+                result = parse_deadline(text, NOW)
+                self.assertEqual(result.title, title)
+                self.assertEqual(result.due, datetime.fromisoformat(iso + ":00+03:00"))
+
+    def test_event_first(self):
+        """Ссылка на пару до глагола может относиться к её началу или концу."""
+        for text, clock in (
+            ("Через четверть часа после неё напомни забрать вещи", "12:45"),
+            ("Через полчаса после него напомни забрать вещи", "13:00"),
+            ("Ладно, за десять минут до начала напомни забрать вещи", "11:00"),
+            (
+                "За двадцать пять минут до окончания занятия напомни забрать вещи",
+                "12:05",
+            ),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_deadline_write(text))
+                self.assertTrue(needs_lesson(text))
+                result = parse_deadline(text, NOW, LESSON)
+                self.assertEqual(result.title, "Забрать вещи — Машинное обучение 2")
+                self.assertEqual(
+                    result.due, datetime.fromisoformat(f"2026-12-23T{clock}:00+03:00")
+                )
+
+    def test_subject_clarification(self):
+        """Уточнение предмета не меняет смещение и не позволяет добавить другое действие."""
+        text = "Напомни взять зарядку за день до начала экзамена"
+        self.assertEqual(
+            specify_lesson(text, "к тому, который по экономике"), text + " по экономике"
+        )
+        self.assertEqual(
+            specify_lesson(text, "По истории России"), text + " По истории России"
+        )
+        self.assertIsNone(specify_lesson(text, "по истории завтра"))
+        self.assertIsNone(specify_lesson(text, "по истории, добавь ещё одну задачу"))
+
+    def test_reject_ambiguous_time_and_actions(self):
+        """Не сводит неподдерживаемое время к концу дня и не исполняет отменённые просьбы."""
+        for when in (
+            "в 17:3",
+            "после обеда",
+            "в половине пятого",
+            "в 22 утра",
+            "поздно вечером",
+        ):
+            with self.subTest(when=when):
+                self.assertIsNone(
+                    parse_deadline(f"Напомни открыть доступ завтра {when}", NOW).due
+                )
+        for text in (
+            "Через час не напомни случайно о зачёте",
+            "Если завтра будет тест, напомни почитать сегодня",
+            "Завтра напомни загрузить архив, стоп",
+            "Внеси в задачи встречу завтра, передумала",
+            "За два часа до занятия напомни проверить почту, если понадобится",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(is_deadline_write(text))
 
     def test_offsets(self):
         """Связывает задачу с выбранным занятием и добавляет предмет к названию."""

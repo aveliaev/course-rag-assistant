@@ -12,11 +12,14 @@ from fkn_assistant.applications.forms import MONTHS
 
 MSK = ZoneInfo("Europe/Moscow")
 TITLE_LIMIT = 160
-_TASK = r"(?:в\s+дедлайны|дедла[ий]н|задач[ау]|напоминание)"
-_PREFIX = r"^\s*(?:(?:и|а|затем|ещё|еще|ворон|пожалуйста|тогда)[,\s]+)*"
+_TASK = (
+    r"(?:в\s+(?:дедлайны|задачи|напоминания|список\s+(?:задач|дел|дедлайнов))"
+    r"|дедла[ий]н|задач[ау]|напоминание)"
+)
+_PREFIX = r"^\s*(?:(?:и|а|затем|ещё|еще|ворон|пожалуйста|тогда|хорошо|ладно|давай|окей|ок|плиз|пж)[,\s]+)*"
 _COMMAND = re.compile(
     _PREFIX
-    + r"(?:(?:добавь|запиши|запланируй|создай|поставь|установи|сделай|напомни)(?:те)?\b"
+    + r"(?:(?:добавь|запиши|запланируй|создай|поставь|установи|сделай|напомни|закинь|кинь|внеси|впиши|занеси)(?:те)?\b"
     + rf"(?:\s+мне\b)?(?:\s+{_TASK}\b)?|{_TASK}\s*:)\s*(?:мне\b)?",
     re.I,
 )
@@ -38,11 +41,6 @@ _DATE = re.compile(
     r"(?:(?:[./]|\s+)(?P<year>\d{4}|\d{2})(?!:))?)\b",
     re.I,
 )
-_TIME = re.compile(
-    r"\b(?:(?:в|до|к|на)\s*)?(?P<hour>\d{1,2}):(?P<minute>\d+)\b"
-    r"|\b(?:в|до|к)\s*(?P<whole>\d{1,2})(?:\s*час(?:а|ов)?)?\b(?![./:-]\d)",
-    re.I,
-)
 _NUMBERS = {
     "один": 1,
     "одну": 1,
@@ -57,16 +55,50 @@ _NUMBERS = {
     "восемь": 8,
     "девять": 9,
     "десять": 10,
+    "одиннадцать": 11,
+    "двенадцать": 12,
+    "тринадцать": 13,
+    "четырнадцать": 14,
     "пятнадцать": 15,
+    "шестнадцать": 16,
+    "семнадцать": 17,
+    "восемнадцать": 18,
+    "девятнадцать": 19,
     "двадцать": 20,
     "тридцать": 30,
+    "сорок": 40,
+    "пятьдесят": 50,
+    "шестьдесят": 60,
+    "семьдесят": 70,
+    "восемьдесят": 80,
+    "девяносто": 90,
 }
+_ONES = "|".join(word for word, n in _NUMBERS.items() if n < 10)
+_TENS = "|".join(word for word, n in _NUMBERS.items() if n >= 20)
+_NUMBER = rf"(?:\d+|(?:{_TENS})\s+(?:{_ONES})|{'|'.join(_NUMBERS)})"
+_TIME = re.compile(
+    r"\b(?:(?:(?:в|до|к|на)\s+)?(?:"
+    r"(?P<symbol>полдень|полудню|полудня|полночь|полуночи)|"
+    r"(?P<hour>\d{1,2}):(?P<minute>\d+))"
+    rf"|(?:в|до|к|на)(?:\s+|(?=\d))(?P<whole>{_NUMBER}|час)(?:\s*час(?:а|ов)?)?"
+    r"|(?P<bare>\d{1,2})(?=\s+(?:утра|вечера|ночи)))"
+    r"\b(?![./:-]\d)(?:\s+(?P<period>утра|дня|вечера|ночи)\b)?",
+    re.I,
+)
+_UNPARSED_TIME = re.compile(
+    r"\b(?:полдня|полдень|полудн\w*|полноч\w*|полуноч\w*|вечером|вечера|утром|дн[её]м|ночью|"
+    r"обеду|обеда|час(?:а|ов)?|минут\w*|пол(?:овин\w*|часа|второго|третьего|четвертого|"
+    r"пятого|шестого|седьмого|восьмого|девятого|десятого|одиннадцатого|двенадцатого))\b"
+    r"|\d\s*:|:\s*\d|(?:^|\s)(?:в|к|до)\s*\d",
+    re.I,
+)
 _UNIT = {
     "мин": 1,
     "минута": 1,
     "минуту": 1,
     "минуты": 1,
     "минут": 1,
+    "четверть часа": 15,
     "полчаса": 30,
     "час": 60,
     "часа": 60,
@@ -81,17 +113,18 @@ _UNIT = {
     "недель": 10080,
 }
 _OFFSET = re.compile(
-    rf"\b(?P<direction>за|через|спустя)\s+(?:(?P<count>\d+|{'|'.join(_NUMBERS)})\s+)?"
+    rf"\b(?P<direction>за|через|спустя)\s+(?:(?P<count>{_NUMBER})\s+)?"
     rf"(?P<unit>{'|'.join(_UNIT)})\b",
     re.I,
 )
 _EVENT = re.compile(
     r"\b(?P<relation>до|перед|после)\s+"
     r"(?:(?P<point>начала|конца|окончания)\s+)?"
+    r"(?P<target>"
     r"(?:(?:сам\w*|мо\w*|перв\w*|втор\w*|следующ\w*|"
     r"ближайш\w*|последн\w*|сегодняшн\w*|завтрашн\w*)\s+)*"
     r"(?:экзамен\w*|зач[её]т\w*|пар[аыеуой]*|заняти\w*|лекци\w*|семинар\w*|"
-    r"контрольн\w*|сесси\w*|него|не[её]|них|этого|этим|нему|ней|ним)\b",
+    r"контрольн\w*|сесси\w*|него|не[её]|них|этого|этим|нему|ней|ним)|(?:начала|конца|окончания)(?=\s*(?:$|[,.!]|напомни|поставь)))\b",
     re.I,
 )
 _TRIM = ' \t\n.,:;—–-!«»"'
@@ -120,12 +153,56 @@ def is_deadline_list(text: str) -> bool:
     ) or bool(re.fullmatch(r"\s*(?:дедлайны|задачи|напоминания)[?!. ]*", q))
 
 
+def _temporal_prefix(text: str) -> tuple[str, str]:
+    """Отделяет начальный срок, сохраняя исходные дату, время и связь с занятием."""
+    rest = text
+    while True:
+        match = (
+            _DATE.match(rest)
+            or _OFFSET.match(rest)
+            or _EVENT.match(rest)
+            or _TIME.match(rest)
+        )
+        if not match:
+            return text[: len(text) - len(rest)].strip(" ,"), rest
+        rest = rest[match.end() :].lstrip(" ,")
+
+
+def is_temporal_phrase(text: str) -> bool:
+    """Проверяет, что перед запятой есть только срок будущей команды."""
+    timing, rest = _temporal_prefix(re.sub(_PREFIX, "", text, flags=re.I))
+    return bool(timing and not rest)
+
+
+def _command_text(text: str) -> str:
+    """Сводит «завтра поставь ...» и «поставь завтра напоминание ...» к одному порядку."""
+    before, request = _temporal_prefix(re.sub(_PREFIX, "", text, flags=re.I))
+    command = _COMMAND.match(request)
+    if not command:
+        return text
+    middle, body = _temporal_prefix(request[command.end() :])
+    verb = command[0].strip()
+    if middle and not re.search(rf"\b{_TASK}\b", verb, re.I):
+        if marker := re.match(rf"{_TASK}\b", body, re.I):
+            verb += " " + marker[0]
+            body = body[marker.end() :].lstrip()
+    body = re.sub(
+        r"(?:[,\s]+)(?:пожалуйста|спасибо|плиз|пж)[!. ]*$", "", body, flags=re.I
+    )
+    return " ".join(part for part in (verb, body, before, middle) if part)
+
+
 def is_deadline_write(text: str) -> bool:
     """Требует явную команду. Упоминание сроков, отрицание и вопрос не разрешают запись."""
+    text = _command_text(text)
     command = _COMMAND.match(text)
     if not command or "?" in text or _QUESTION.search(text):
         return False
-    if re.search(r"\b(?:не|нет|отмена|отмени|отменить)\b", text, re.I):
+    if re.search(
+        r"\b(?:не|нет|отмена|отмени|отменить|передумал[аи]?|отбой|стоп|если|в случае|при условии)\b",
+        text,
+        re.I,
+    ):
         return False
     if re.search(rf"\b{_TASK}\b", command[0], re.I):
         return True
@@ -156,25 +233,67 @@ def named_lesson(text: str) -> bool:
     return bool(
         event
         and not re.search(
-            r"\b(?:него|не[её]|них|этого|этим|нему|ней|ним)$", event[0], re.I
+            r"\b(?:него|не[её]|них|этого|этим|нему|ней|ним|начала|конца|окончания)$",
+            event[0],
+            re.I,
         )
     )
 
 
-def specify_lesson(pending: str, clarification: str) -> str | None:
-    """Уточняет порядковый номер занятия в исходном сроке, сохраняя величину смещения."""
-    event = _EVENT.search(pending)
-    if not event:
-        return None
-    selected = re.sub(
-        r"^(?:до|перед|после)\s+", "", clarification.strip(" .!"), flags=re.I
+def lesson_clarification(text: str) -> str | None:
+    """Принимает только уточнение номера занятия или предмета, без нового срока или команды."""
+    answer = " ".join(text.strip(" .!").split())
+    answer = re.sub(r"^(?:до|перед|после|к)\s+", "", answer, flags=re.I)
+    answer = re.sub(
+        r"^(?:тому|тому самому|тот|той|тому же|того),?\s+(?:котор\w+\s+)?(?=по\s)",
+        "",
+        answer,
+        flags=re.I,
     )
-    if len(selected.split()) == 1:
+    if re.fullmatch(
+        r"(?:перв\w*|втор\w*|последн\w*|ближайш\w*|следующ\w*)"
+        r"(?: (?:экзамен\w*|пар[аыуеой]*|заняти\w*|лекци\w*|семинар\w*|зач[её]т\w*))?",
+        answer,
+        re.I,
+    ):
+        return answer
+    subject = re.fullmatch(
+        r"(?:(?:экзамен\w*|заняти\w*|лекци\w*|семинар\w*|зач[её]т\w*) )?"
+        r"(по [а-яёa-z][\w+-]*(?: [\w+-]+){0,10})",
+        answer,
+        re.I,
+    )
+    if (
+        not subject
+        or _QUESTION.search(answer)
+        or _DATE.search(answer)
+        or _TIME.search(answer)
+    ):
+        return None
+    if re.search(
+        r"\b(?:не|нет|отмена|если|напомни|добавь|запиши|через|за|после|до)\b",
+        answer,
+        re.I,
+    ):
+        return None
+    return subject[1]
+
+
+def specify_lesson(pending: str, clarification: str) -> str | None:
+    """Подставляет номер или предмет в исходную просьбу без изменения величины смещения."""
+    event = _EVENT.search(pending)
+    selected = lesson_clarification(clarification)
+    if not event or not selected:
+        return None
+    if selected.lower().startswith("по "):
         if not named_lesson(pending):
             return None
-        selected += " " + event[0].split()[-1]
-    prefix = " ".join(x for x in (event["relation"], event["point"]) if x)
-    return pending[: event.start()] + prefix + " " + selected + pending[event.end() :]
+        selected = event["target"] + " " + selected
+    elif len(selected.split()) == 1:
+        if not named_lesson(pending):
+            return None
+        selected += " " + event["target"].split()[-1]
+    return pending[: event.start("target")] + selected + pending[event.end("target") :]
 
 
 def _calendar_day(match: re.Match, today: date) -> date:
@@ -202,19 +321,39 @@ def _calendar_day(match: re.Match, today: date) -> date:
     return date(int(year) + (2000 if len(year) == 2 else 0), month, day)
 
 
+def _number(text: str) -> int:
+    """Читает цифры или числительное до 99, например «двадцать пять»."""
+    if text.isdecimal():
+        return int(text)
+    return sum(_NUMBERS[word] for word in text.lower().split())
+
+
 def _clock_time(match: re.Match) -> time:
-    """Проверяет часы и минуты, не исправляя невозможные значения."""
-    if match["whole"]:
-        return time(int(match["whole"]))
-    if len(match["minute"]) != 2:
+    """Проверяет часы и минуты с учётом времени суток и двенадцатичасовой записи."""
+    if match["symbol"]:
+        if match["period"]:
+            raise ValueError("ambiguous time")
+        return time(
+            0 if match["symbol"].lower().startswith(("полноч", "полуноч")) else 12
+        )
+    token = match["hour"] or match["whole"] or match["bare"]
+    hour = 1 if token.lower() == "час" else _number(token)
+    minute = match["minute"] or "00"
+    if len(minute) != 2:
         raise ValueError("invalid minute")
-    return time(int(match["hour"]), int(match["minute"]))
+    if match["period"]:
+        if not 1 <= hour <= 12:
+            raise ValueError("invalid 12-hour clock")
+        hour %= 12
+        if match["period"].lower() in ("дня", "вечера"):
+            hour += 12
+    return time(hour, int(minute))
 
 
 def _duration(match: re.Match) -> timedelta:
     """Преобразует относительный срок в минуты с проверкой положительного значения."""
     amount = (match["count"] or "один").lower()
-    count = int(amount) if amount.isdecimal() else _NUMBERS[amount]
+    count = _number(amount)
     if count <= 0:
         raise ValueError("invalid duration")
     return timedelta(minutes=count * _UNIT[match["unit"].lower()])
@@ -244,8 +383,10 @@ def _lesson_time(
     """Для «до» отсчитывает от начала занятия, для «после» — от окончания."""
     after = event is not None and event["relation"].lower() == "после"
     field = "end" if after else "start"
-    if event and event["point"]:
-        field = "start" if event["point"].lower() == "начала" else "end"
+    if event:
+        point = (event["point"] or event["target"]).lower()
+        if point in ("начала", "конца", "окончания"):
+            field = "start" if point == "начала" else "end"
     if not offset or after == (offset["direction"].lower() == "за"):
         raise ValueError("missing or ambiguous offset")
     due = _moscow(datetime.fromisoformat(lesson[field]))
@@ -260,13 +401,22 @@ def parse_deadline(
     invalid = DeadlineSpec(
         "", None, "Уточни один будущий срок, например «завтра в 18:00».", "invalid"
     )
-    title = _COMMAND.sub("", text, count=1)
+    title = _COMMAND.sub("", _command_text(text), count=1)
     try:
         now = _moscow(now)
         day, title = _take(_DATE, title)
         clock, title = _take(_TIME, title)
         offset, title = _take(_OFFSET, title)
         event, title = _take(_EVENT, title)
+        if _UNPARSED_TIME.search(title):
+            return invalid
+        if event and lesson and title[: event.start()].strip(_TRIM):
+            # Выбранное расписанием название подставляется в исходном именительном падеже.
+            at = event.start()
+            if re.match(r"\s+по\s+", title[at:], re.I) and not re.search(
+                r"[,.!?;]", title[at:].strip(" .!")
+            ):
+                title = title[:at]
         title = " ".join(title.strip(_TRIM).split())
         title = title[:1].upper() + title[1:]
         due = None
