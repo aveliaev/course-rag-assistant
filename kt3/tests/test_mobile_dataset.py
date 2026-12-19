@@ -12,9 +12,9 @@ from fkn_assistant.evaluation import mobile
 
 class MobileDatasetTests(unittest.TestCase):
     def test_questions_only(self):
-        """Сверяет все 60 реплик с файлами, исключая подсказки для выбора инструмента."""
+        """Сверяет все реплики с файлами, исключая подсказки для выбора инструмента."""
         questions = set()
-        for name, count in (("regression-10", 10), ("independent-50", 50)):
+        for name, count in mobile.SETS.items():
             with self.subTest(dataset=name):
                 raw = (mobile.REPO / "dataset" / f"{name}.jsonl").read_bytes()
                 cases, digest = mobile.read_cases(name)

@@ -24,7 +24,7 @@ from fkn_assistant.retrieval.retrieval_config import calibration
 from fkn_assistant.snapshot import snapshot
 
 NOW = datetime.fromisoformat("2026-12-20T09:00:00+03:00")
-SETS = {"regression-10": 10, "independent-50": 50}
+SETS = {"regression-10": 10, "independent-50": 50, "holdout-50": 50}
 CARD_FIELDS = {
     "purpose",
     "language",
