@@ -14,6 +14,7 @@ from fkn_assistant.evaluation.dataset import FORM_CONTEXT, digest, snapshot
 
 
 def elapsed(span):
+    """Возвращает длительность спана в миллисекундах по отметкам начала и конца."""
     return round(
         (
             datetime.fromisoformat(span["end_time"])
@@ -25,10 +26,12 @@ def elapsed(span):
 
 
 def pct(seq, q):
+    """Вычисляет процентиль по ближайшему рангу или возвращает None для пустой выборки."""
     return sorted(seq)[math.ceil(len(seq) * q) - 1] if seq else None
 
 
 def measure(row, case):
+    """Сопоставляет результат хода с эталоном и получает публикуемые метрики примера."""
     spans = row["spans"]
     root = spans[-1]
     assert root["name"] == "turn" and root["parent_id"] is None
@@ -95,6 +98,7 @@ def measure(row, case):
 
 
 def summarize(rows):
+    """Агрегирует качество, задержки и затраты для набора завершённых наблюдений."""
     d = dict(
         n=len(rows),
         errors=sum(bool(x["error"]) for x in rows),
@@ -121,6 +125,7 @@ def summarize(rows):
 
 
 def report(folder, out, holdout=None, partial=False):
+    """Проверяет полноту пар и экспортирует метрики и обезличенные трассировки КТ4."""
     meta = json.loads((folder / "run.json").read_text())
     assert not meta["pilot"]
     cases = {}

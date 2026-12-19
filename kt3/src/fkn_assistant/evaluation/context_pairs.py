@@ -11,6 +11,7 @@ from fkn_assistant.retrieval.search import Search
 
 
 def main():
+    """Сравнивает варианты поиска на одинаковой истории с заранее разрешёнными уточнениями."""
     search = Search(REPO)
     client = GigaChat(REPO / ".env", RESOURCES / "russian_trusted_root_ca_pem.crt")
     profiles = {x["id"]: x for x in json.loads(snapshot(REPO, "students.json"))}

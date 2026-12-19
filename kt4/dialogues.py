@@ -13,6 +13,7 @@ from fkn_assistant.retrieval.retrieval_config import calibration
 
 
 def check():
+    """Проверяет переходы диалога на индексе Qdrant с отдельным пространством учебных заявок."""
     profiles = {p["id"]: p for p in json.loads(snapshot(REPO, "students.json"))}
     cases = {
         x["id"]: x

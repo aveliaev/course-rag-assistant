@@ -9,6 +9,7 @@ from fkn_assistant.retrieval.search import Search, eq, period_for, qm
 
 
 def allowed(x):
+    """Выделяет идентификаторы разрешённых документов без синтетических правил форм."""
     return {
         s["document_id"]
         for s in x["expected"]["allowed_sources"]
@@ -17,10 +18,12 @@ def allowed(x):
 
 
 def main():
+    """Измеряет потери на фильтрации и ранжировании без изменения коллекции Qdrant."""
     search = Search(REPO)
     profiles = {x["id"]: x for x in json.loads(snapshot(REPO, "students.json"))}
 
     def count(doc, condition):
+        """Считает фрагменты документа, проходящие дополнительный фильтр при его наличии."""
         filters = [eq("doc_id", doc)]
         if condition is not None:
             filters.append(condition)

@@ -6,6 +6,7 @@ from compare_versions import ROOT, load
 
 
 def main():
+    """Формирует Markdown-отчёт о сравнении двух версий по результатам парных измерений."""
     d = ROOT / "evidence"
     a = json.loads((ROOT / "archive/v1/evidence/summary.json").read_text())
     b = json.loads((d / "summary.json").read_text())

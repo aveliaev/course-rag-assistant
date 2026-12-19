@@ -66,6 +66,7 @@ cases = {
 
 
 def jobs():
+    """Формирует пары заданий для сравнения правил и модельного разбора одной заявки."""
     for x in map(json.loads, snapshot(REPO, "dev_148.jsonl").splitlines()):
         if "synthetic_sandbox" in x["tags"]:
             g = x["expected"]
@@ -89,6 +90,7 @@ def jobs():
 
 
 def main():
+    """Выполняет замеры этапа заполнения форм без нажатия кнопок подтверждения."""
     profiles = {x["id"]: x for x in json.loads(snapshot(REPO, "students.json"))}
     client = GigaChat(REPO / ".env", RESOURCES / "russian_trusted_root_ca_pem.crt")
     sandbox = Sandbox()

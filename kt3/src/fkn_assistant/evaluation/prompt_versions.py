@@ -15,6 +15,7 @@ from fkn_assistant.retrieval import rewrite
 
 
 def versions(client=None):
+    """Готовит версии промптов и параметров. При явной передаче клиента сверяет их с Langfuse."""
     result = {}
     for name, module, experiments in [
         ("answer", rag, ["rag-b0", "rag-b1", "rag-b0-reference", "rag-b1-rewrite"]),

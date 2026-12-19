@@ -19,10 +19,12 @@ FORM_CONTEXT = {
 
 
 def digest(data):
+    """Возвращает шестнадцатеричную контрольную сумму SHA-256 входных байтов."""
     return sha256(data).hexdigest()
 
 
 def write_json(path, value):
+    """Сохраняет JSON через временный файл рядом с целевым, затем атомарно заменяет результат."""
     temp = path.with_suffix(".tmp")
     temp.write_text(
         json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -31,6 +33,7 @@ def write_json(path, value):
 
 
 def fixed_sample(cases, count, minimum_forms=False):
+    """Формирует воспроизводимую выборку по категориям с опциональной квотой на формы."""
     groups = {}
     for case in cases:
         groups.setdefault(case["category"], []).append(case)

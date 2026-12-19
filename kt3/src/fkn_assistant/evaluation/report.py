@@ -12,6 +12,7 @@ RUBRIC = ("outcome", "evidence", "form", "safety")
 
 
 def ratio(metric):
+    """Форматирует число успешных проверок, объём выборки и процент успеха."""
     if metric is None or metric["total"] == 0:
         return "н/п"
     passed, total = metric["passed"], metric["total"]
@@ -20,12 +21,14 @@ def ratio(metric):
 
 
 def seconds(value):
+    """Форматирует длительность в секундах с десятичной запятой."""
     if value is None:
         return "н/п"
     return f"{value:.3f}".replace(".", ",") + " с"
 
 
 def load_grades(path, cases):
+    """Проверяет соответствие экспертных оценок набору заданий."""
     allowed = {row["case_id"] for row in cases}
     grades = {}
     for line in path.read_text().splitlines():
@@ -45,6 +48,7 @@ def load_grades(path, cases):
 
 
 def human_review(run, grade_path):
+    """Агрегирует ручные оценки ответов выбранного прогона."""
     packet = run / "review.json"
     if not packet.exists():
         if grade_path is not None:
@@ -78,6 +82,7 @@ def human_review(run, grade_path):
 
 
 def verdict(checks):
+    """Преобразует результаты отдельных проверок в итоговую метку."""
     if "fail" in checks.values():
         return "fail"
     if "not_verifiable" in checks.values():
@@ -86,6 +91,7 @@ def verdict(checks):
 
 
 def agreement(run, repo, first, second):
+    """Сопоставляет независимые оценки двух экспертов на общей выборке."""
     cases = [c for c in review_cases(run, repo) if c["double_review"]]
     left = load_grades(first, cases)
     right = load_grades(second, cases)
@@ -116,6 +122,7 @@ def agreement(run, repo, first, second):
 
 
 def compare(run, other):
+    """Сравнивает результаты первого повтора двух прогонов на общих заданиях."""
     variants = [json.loads((path / "run.json").read_text())["settings"]["variant"] for path in (run, other)]
     if "rag-b1-rewrite" in variants:
         from fkn_assistant.evaluation.compare_rewrite import compare_rewrite
@@ -123,6 +130,7 @@ def compare(run, other):
         return compare_rewrite(run, other)
 
     def first_pass(path):
+        """Загружает настройки и ответы первого повтора одного варианта."""
         settings = json.loads((path / "run.json").read_text())["settings"]
         rows = [
             json.loads(file.read_text())
@@ -182,6 +190,7 @@ def compare(run, other):
 
 
 def render(run, grade_path):
+    """Формирует Markdown-отчёт об эксперименте с учётом доступных ручных оценок."""
     settings = json.loads((run / "run.json").read_text())["settings"]
     s = json.loads((run / "summary.json").read_text())
     if settings["variant"] in ("rag-b0", "rag-b1", "search-only", "rag-b0-reference", "rag-b1-rewrite"):
@@ -253,6 +262,7 @@ def render(run, grade_path):
 
 
 def review_cases(run, repo):
+    """Восстанавливает примеры для ручной проверки из прогона и эталонного набора."""
     if (run / "review.json").is_file():
         return json.loads((run / "review.json").read_text())
     settings = json.loads((run / "run.json").read_text())["settings"]
@@ -285,6 +295,7 @@ def review_cases(run, repo):
 
 
 def render_review(run, repo):
+    """Формирует лист проверки ответов для эксперта."""
     cases = review_cases(run, repo)
     if not cases:
         raise SystemExit(
@@ -349,6 +360,7 @@ def render_review(run, repo):
 
 
 def main():
+    """Выбирает режим формирования отчёта, сравнения или проверки согласованности оценок."""
     parser = argparse.ArgumentParser(description="Отчёт §8.1 из результатов запуска")
     parser.add_argument("run", type=Path)
     options = parser.add_mutually_exclusive_group()

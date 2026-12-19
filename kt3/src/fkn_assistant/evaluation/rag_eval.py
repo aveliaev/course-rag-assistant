@@ -12,6 +12,7 @@ from fkn_assistant.retrieval.retrieval_config import calibration, search_fingerp
 
 
 def settings(repo):
+    """Собирает сведения об исходниках, данных и конфигурации для воспроизводимости прогона."""
     files = sorted(
         path.relative_to(BASE).as_posix()
         for path in PACKAGE.rglob("*")
@@ -42,6 +43,7 @@ def settings(repo):
 
 
 def calibrate(search, cases, profiles):
+    """Сравнивает пороги поиска на калибровочной выборке и возвращает лучшую настройку."""
     from fkn_assistant.retrieval.search import period_for
 
     rows = []
@@ -90,6 +92,7 @@ def calibrate(search, cases, profiles):
 
 def attempt(app, case, profile, repeat, space):
     # Keep each independent case and repeat isolated, including restarts after a partial write.
+    """Выполняет попытку решения и собирает признаки ответа, источников и состояния заявки."""
     import uuid
 
     session = f"{case['id']}-{repeat}-{uuid.uuid4().hex}"

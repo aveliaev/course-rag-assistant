@@ -12,11 +12,13 @@ root = Path(__file__).parent / "evidence"
 
 
 def rows(name):
+    """Последовательно читает записи сжатой JSONL-выгрузки из каталога результатов."""
     with gzip.open(root / (name + ".jsonl.gz"), "rt") as f:
         yield from map(json.loads, f)
 
 
 def main():
+    """Независимо сверяет число измерений, связи спанов и сводные показатели КТ4."""
     d = json.loads((root / "summary.json").read_text())
     meta = json.loads((root / "manifest.json").read_text())
     assert d["run_id"] == meta["run_id"]

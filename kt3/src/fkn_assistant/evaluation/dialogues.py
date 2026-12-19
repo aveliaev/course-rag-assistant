@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 
 def scenarios(app, profile):
+    """Прогоняет диалоги с изолированным состоянием и собирает сообщения и результаты проверок."""
     base = datetime.fromisoformat("2026-10-27T10:00:00+03:00")
     run_id = uuid.uuid4().hex
     results = []
@@ -22,6 +23,7 @@ def scenarios(app, profile):
         transcript = []
 
         def turn(text="", button=None, **opts):
+            """Выполняет один ход сценария, сдвигая учебные часы на минуту за каждую реплику."""
             now = base + timedelta(minutes=len(transcript))
             answer, trace = app.turn(
                 space, session, profile, text, now.isoformat(), button, **opts
@@ -40,10 +42,14 @@ def scenarios(app, profile):
             return answer
 
         def click(card, action="confirm", **opts):
+            """Воспроизводит действие с идентификатором, версией и подтверждением показанной
+            карточки.
+            """
             button = {k: card.get(k) for k in ("draft_id", "revision", "confirmation")}
             return turn(button=dict(button, action=action), **opts)
 
         def count():
+            """Возвращает число заявок, записанных в пространстве текущего сценария."""
             return app.sandbox.db.execute(
                 "select count(*) from kt3_applications where space=%s", (space,)
             ).fetchone()[0]

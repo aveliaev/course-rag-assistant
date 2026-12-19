@@ -29,6 +29,7 @@ local = threading.local()
 
 
 def init(search, client):
+    """Готовит две версии приложения и экспорт трассировок для текущего рабочего потока."""
     provider = TracerProvider()
     local.export = InMemorySpanExporter()
     provider.add_span_processor(SimpleSpanProcessor(local.export))
@@ -52,6 +53,7 @@ def init(search, client):
 
 
 def run_one(job):
+    """Выполняет задание выбранного варианта и связывает результат с трассировкой хода."""
     path, mode, case, profile, i, run_id, split = job
     if path.exists():
         return
@@ -79,6 +81,7 @@ def run_one(job):
 
 
 def main():
+    """Создаёт или продолжает парный прогон КТ4 с проверкой набора данных и настроек."""
     parser = argparse.ArgumentParser()
     parser.add_argument("out", type=Path)
     parser.add_argument("--holdout", type=Path)

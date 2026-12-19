@@ -20,16 +20,19 @@ OUT = E / "feedback"
 
 
 def read(path):
+    """Загружает строки JSONL в порядке записи."""
     return list(map(json.loads, path.read_text().splitlines()))
 
 
 def dump(name, rows):
+    """Сохраняет пересчитанные результаты в каталоге обратной связи."""
     (OUT / name).write_text(
         "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows)
     )
 
 
 def archive(path, prefix):
+    """Читает ответы заданного прогона непосредственно из архива без распаковки на диск."""
     with tarfile.open(E / path) as t:
         for item in t:
             if item.name.startswith(prefix + "/responses/") and item.name.endswith(
@@ -39,10 +42,12 @@ def archive(path, prefix):
 
 
 def rank(ids, gold):
+    """Возвращает позицию первого эталонного документа в топ-20 или ноль при промахе."""
     return next((i for i, d in enumerate(ids[:20], 1) if d in gold), 0)
 
 
 def metrics(values):
+    """Сводит позиции эталонных документов в метрики качества поиска."""
     if not values:
         return {}
     return dict(
@@ -54,6 +59,7 @@ def metrics(values):
 
 
 def latency(values):
+    """Возвращает медиану и 95-й процентиль длительности."""
     return [
         round(statistics.median(values), 2),
         sorted(values)[math.ceil(0.95 * len(values)) - 1],
@@ -61,6 +67,7 @@ def latency(values):
 
 
 def forms():
+    """Сверяет полноту пар по заявкам и сопоставляет распознавание намерений у двух вариантов."""
     rows = read(OUT / "intent.jsonl")
     assert len({(x["id"], x["turn"], x["llm"]) for x in rows}) == len(rows) == 62
     result = {}
@@ -93,6 +100,7 @@ def forms():
 
 
 def review_inputs():
+    """Выделяет изменившиеся пары и готовит материалы для проверки разметки."""
     pairs = read(E / "b1-rewrite/pairs.jsonl")
     changed = [
         (r["case_id"], r["repeat"])
@@ -109,6 +117,7 @@ def review_inputs():
 
 
 def replay(cases):
+    """Пересчитывает результаты первого повтора по архивным ответам без новых запросов к модели."""
     rows = []
     blind = []
     for x in archive("b0-run.tar.gz", "dev"):
@@ -189,6 +198,7 @@ def replay(cases):
 
 
 def main():
+    """Собирает пересчитанные метрики и выгрузки для проверки замечаний по КТ3."""
     cases = {
         x["id"]: x
         for x in map(json.loads, snapshot(REPO, "dev_148.jsonl").splitlines())

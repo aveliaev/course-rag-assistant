@@ -26,11 +26,13 @@ CLARIFY_OUTCOMES = {"clarify"}
 
 
 def read_jsonl(path):
+    """Загружает сжатую выгрузку в список записей для построения панели."""
     with gzip.open(path, "rt", encoding="utf-8") as f:
         return [json.loads(line) for line in f]
 
 
 def ms(span):
+    """Вычисляет длительность спана в миллисекундах из двух временных отметок."""
     start = datetime.fromisoformat(span["start_time"])
     end = datetime.fromisoformat(span["end_time"])
     return round((end - start).total_seconds() * 1000, 3)
@@ -43,10 +45,12 @@ def p95(values):
 
 
 def median(values):
+    """Возвращает медиану либо None при отсутствии измерений."""
     return statistics.median(values) if values else None
 
 
 def mean(values):
+    """Возвращает среднее либо None при отсутствии измерений."""
     return sum(values) / len(values) if values else None
 
 
@@ -74,6 +78,7 @@ def input_budget(sizes, history_pairs, used_chunks):
 
 
 def load(evidence):
+    """Объединяет данные замеров и трассировок для отображения в панели."""
     spans = read_jsonl(evidence / "spans.jsonl.gz")
     metrics = {r["trace_id"]: r for r in read_jsonl(evidence / "metrics.jsonl.gz")}
     by_trace = defaultdict(list)
@@ -135,6 +140,7 @@ def load(evidence):
 
 
 def frac(num, den):
+    """Сохраняет числитель и знаменатель отдельно от вычисленной доли."""
     return {"num": num, "den": den, "share": num / den if den else None}
 
 
@@ -209,6 +215,7 @@ def check(rows, span_count, evidence, config):
     problems = []
 
     def same(label, got, want):
+        """Отмечает расхождение пересчитанного показателя с опубликованным значением."""
         ok = got == want or (isinstance(want, float) and math.isclose(got, want))
         if not ok:
             problems.append(f"{label}: {got!r} != {want!r}")
@@ -249,18 +256,21 @@ def check(rows, span_count, evidence, config):
 
 
 def fmt(x, digits=0):
+    """Форматирует число с заданной точностью и русскими разделителями."""
     if x is None:
         return "—"
     return f"{x:,.{digits}f}".replace(",", " ").replace(".", ",")
 
 
 def pct(f):
+    """Показывает числитель, знаменатель и процент либо пометку о неприменимости."""
     if f["den"] == 0:
         return "н/п (0/0)"
     return f"{f['num']}/{f['den']} ({fmt(100 * f['share'], 1)}%)"
 
 
 def report(rows, config, problems):
+    """Готовит сводную таблицу Markdown по вариантам и выборкам и перечисляет расхождения."""
     views = [(v, s) for v in ("reference", "final") for s in ("all", "dev", "test")]
     aggs = {(v, s): aggregate([r for r in rows if r["variant"] == v and (s == "all" or r["split"] == s)],
                               config) for v, s in views}
@@ -268,6 +278,7 @@ def report(rows, config, problems):
     head += "|---|" + "---:|" * len(views) + "\n"
 
     def line(label, f):
+        """Выводит строку показателя в том же порядке срезов, что и заголовки таблицы."""
         return f"| {label} | " + " | ".join(f(aggs[k]) for k in views) + " |\n"
 
     run_ids = sorted({r["run"] for r in rows})
@@ -344,12 +355,14 @@ def report(rows, config, problems):
 
 
 def html(rows, config):
+    """Подставляет данные и конфигурацию в автономный HTML-шаблон панели."""
     template = (HERE / "template.html").read_text(encoding="utf-8")
     payload = json.dumps({"config": config, "rows": rows}, ensure_ascii=False, separators=(",", ":"))
     return template.replace("/*__DATA__*/null", payload.replace("</", "<\\/"))
 
 
 def main():
+    """Собирает панель и отчёт и запускает проверку согласованности с результатами КТ4."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="only recompute and compare")
     parser.add_argument("--evidence", type=Path, help="folder with spans/metrics/summary")

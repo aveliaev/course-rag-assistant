@@ -10,6 +10,7 @@ from fkn_assistant.evaluation.feedback import OUT, dump, read
 
 
 def main():
+    """Сверяет архивную выдачу с локальным кэшем фрагментов зафиксированного корпуса."""
     cache = BASE / ".cache"
     collection = json.loads((cache / "index.json").read_text())["collection"]
     path = cache / ("passages-" + collection.split("_")[-1] + ".sqlite")

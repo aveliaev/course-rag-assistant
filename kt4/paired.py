@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 def build(path):
+    """Группирует наблюдения по одинаковым заданиям и повторам для разбора изменений качества."""
     with gzip.open(path, "rt") as f:
         pairs = {
             (r["split"], r["id"], r["repeat"], r["variant"]): r
