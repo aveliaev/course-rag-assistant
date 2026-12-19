@@ -37,9 +37,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class GigaChat:
-    def __init__(self, env_file, ca_file):
-        """Загружает ключ из окружения или файла и настраивает проверку сертификатов сервиса."""
-        key = os.environ.get("GIGACHAT_CREDENTIALS")
+    def __init__(self, env_file, ca_file, *, credentials=None):
+        """Принимает ключ в памяти или загружает его из окружения либо файла."""
+        key = credentials or os.environ.get("GIGACHAT_CREDENTIALS")
         if not key and env_file.is_file():
             for line in env_file.read_text().splitlines():
                 name, _, value = line.partition("=")
