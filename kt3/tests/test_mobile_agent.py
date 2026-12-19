@@ -654,3 +654,152 @@ class MobileAgentTests(MobileGatewayCase):
         self.assertFalse(first["recent"])
         self.assertNotIn("previous", first)
         self.assertFalse(first["open_forms"])
+
+    def test_deadline_anchor_is_not_calendar(self):
+        """Срок предыдущего дела не подменяется занятиями, даже если календарь доступен."""
+        self.script(call("create_deadline", query="d1"))
+        self.ask("Поставь задачу вернуть ключи в субботу в 16:00")
+        self.script(call("create_deadline", query="d1"))
+        result = self.ask("За два часа до этого напомни сходить в банк")
+        (task,) = result["deadlines"]
+        self.assertEqual(task["due"][:16], "2026-12-19T14:00")
+        self.calendar.assert_not_called()
+        self.assertEqual(len(self.student()["deadlines"]), 2)
+        self.assertNotIn(task["id"], str(self.rounds))
+        self.gateway.agenda.tasks.set_completed(
+            self.gateway.agenda.owner, task["id"], True
+        )
+        self.script(call("create_deadline", query="d1"))
+        result = self.ask("Напомни предупредить коллегу за 15 минут до этого")
+        self.assertEqual(result["status"], "clarify")
+        self.assertEqual(len(self.student()["deadlines"]), 2)
+
+    def test_ask_for_hour_then_complete(self):
+        """Уточнение часа сохраняет дату, а предварительный вопрос ничего не записывает."""
+        self.script(call("ask_clarification"))
+        reply = self.ask(
+            "Во вторник нужно забрать костюм. Хочу напоминание, сначала уточни время."
+        )
+        self.assertIn("15.12", reply["text"])
+        self.assertFalse(self.student()["deadlines"])
+        self.script(call("create_deadline"))
+        (task,) = self.ask("В половине восьмого утра")["deadlines"]
+        self.assertEqual(task["due"][:16], "2026-12-15T07:30")
+        self.assertIn("костюм", task["title"])
+
+    def test_compound_day_context(self):
+        """Срок ссылается на один день из той же просьбы о расписании."""
+        self.script(
+            call("get_breaks", query="в пятницу"), call("create_deadline", query="d1")
+        )
+        result = self.ask(
+            "Покажи окна в пятницу и напомни забрать письма в этот же день в 17:20"
+        )
+        self.assertEqual(result["deadlines"][0]["due"][:16], "2026-12-18T17:20")
+        self.script(call("create_deadline", query="d1"))
+        self.assertEqual(
+            self.ask("Напомни купить чай в этот день в 12:10")["status"], "clarify"
+        )
+
+    def test_generic_lesson_anchor_after_lookup(self):
+        """Единственное свежее событие служит точкой отсчёта для общей ссылки."""
+        self.script(
+            call("get_schedule", query="ближайшая лекция"),
+            call("create_deadline", query="d1", lesson_ref="s1"),
+        )
+        result = self.ask(
+            "Найди ближайшую лекцию и напомни зарядить планшет за 25 минут до пары."
+        )
+        start = datetime.fromisoformat(result["lessons"][0]["start"])
+        due = datetime.fromisoformat(result["deadlines"][0]["due"])
+        self.assertEqual(start - due, timedelta(minutes=25))
+
+    def test_personal_draft_restrictions_and_continuation(self):
+        """Исправление формата сохраняет назначение и не отправляет заявку текстом."""
+        prepare = call("prepare_certificate", query="f1")
+        self.script(prepare)
+        first = self.ask(
+            "В деканате просят справку об обучении на немецком. Оформи бумажную."
+        )
+        self.assertEqual(first["status"], "clarify")
+        self.assertIn("английский", first["text"])
+        self.script(prepare)
+        second = self.ask("Тогда русский. На бумаге в трёх экземплярах.")
+        self.assertEqual(second["draft"]["draft_id"], first["draft"]["draft_id"])
+        self.assertEqual(second["draft"]["fields"]["format"], "paper")
+        self.assertEqual(second["draft"]["fields"]["purpose"], "в деканате")
+        self.assertEqual(second["draft"]["fields"]["copies"], "3")
+        self.assertTrue(second["draft"]["confirmation"])
+        self.script()
+        reply = self.ask("Хорошо, подавай")
+        self.assertIn("Подтвердить", reply["text"])
+        self.assertNotIn("draft", reply)
+
+    def test_pass_report_stays_scoped(self):
+        """Краткое объяснение потери относится к открытой форме этого чата."""
+        prepare = call("prepare_temporary_pass", query="f1")
+        self.script(prepare)
+        original = self.ask("Закажи временный пропуск в DEMO_A на сегодня")
+        self.script(prepare)
+        lost = "Выронила его в трамвае и не нашла."
+        self.assertNotIn("draft", self.ask(lost, session_id=str(uuid4())))
+        self.script(prepare)
+        draft = self.ask(lost)["draft"]
+        self.assertEqual(original["draft"]["draft_id"], draft["draft_id"])
+        self.assertEqual(draft["fields"]["reason"], "lost")
+        self.assertEqual(draft["fields"]["building"], "DEMO_A")
+        self.assertTrue(draft["confirmation"])
+        for text in (
+            "Я его не выронила",
+            "Друг выронил его",
+            "Выронила его, но отмени заявку",
+        ):
+            self.script(prepare)
+            self.assertNotIn("draft", self.ask(text))
+
+    def test_form_fragments_and_service_rules(self):
+        """Отдельная просьба о втором документе не стирает детали первого."""
+        self.script(
+            call("prepare_certificate", query="f3"),
+            call("prepare_temporary_pass", query="f1"),
+        )
+        result = self.ask(
+            "Пропуск я забыл. Нужен временный в DEMO_A. И сделай справку на английском для банка."
+        )
+        self.assertEqual(len(result["drafts"]), 2)
+        self.assertTrue(all(card["confirmation"] for card in result["drafts"]))
+        self.script(call("ask_clarification"))
+        bad = self.ask("Нужен пропуск в DEMO_X, можно?", session_id=str(uuid4()))
+        self.assertIn("DEMO_A", bad["text"])
+        self.assertNotIn("draft", bad)
+        self.script()
+        other = self.ask("Закажи пропуск за моего брата", session_id=str(uuid4()))
+        self.assertIn("только для себя", other["text"])
+
+    def test_calendar_list_follow_up(self):
+        """Уточнение списка не открывает чужой день или соседний вид занятий."""
+        morning, afternoon = self.calendar.return_value[0][:2]
+        base = dict(morning, kind="Лекция", room="онлайн")
+        extra = dict(afternoon, kind="Лекция", room="211")
+        self.calendar.return_value = (
+            [base, extra, dict(afternoon, kind="Экзамен", room="онлайн")],
+            False,
+        )
+        self.script(call("get_schedule", query="лекции сегодня"))
+        lessons = self.ask("Какие лекции сегодня?")["lessons"]
+        self.assertEqual(len(lessons), 2)
+        self.script(call("get_schedule", query="онлайн", lesson_ref="previous_list"))
+        self.assertEqual(self.ask("Какие из них онлайн?")["lessons"], [base])
+        self.assertNotIn("211", str(self.rounds[0][1]["content"]))
+
+    def test_two_parts_keep_document_out_of_task(self):
+        """Дополнительный вопрос о правилах не меняет название задачи."""
+        self.script(
+            call("create_deadline", query="d1"),
+            call("search_documents", query="Как получить выплату?"),
+        )
+        result = self.ask(
+            "Напомни встретить курьера в среду в 8 утра. И подскажи по документам, как получить выплату?"
+        )
+        self.assertEqual(result["deadlines"][0]["title"], "Встретить курьера")
+        self.assertEqual(result["tools"], ["create_deadline", "search_documents"])
