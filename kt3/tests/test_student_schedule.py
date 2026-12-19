@@ -119,6 +119,50 @@ class StudentScheduleTests(unittest.TestCase):
                 self.assertEqual(result.lessons[0]["kind"], "Экзамен")
                 self.assertIn(f"2026-12-{day}", result.lessons[0]["start"])
 
+    def test_session_boundaries(self):
+        """Выбирает границы сессии из экзаменов, даже если перед ними есть контроль."""
+
+        def event(days, kind, title):
+            """Создаёт независимое занятие относительно часов теста."""
+            start = NOW + timedelta(days=days, hours=2)
+            return dict(
+                title=title,
+                kind=kind,
+                start=start.isoformat(),
+                end=(start + timedelta(hours=1)).isoformat(),
+            )
+
+        control = event(1, "Текущий рубежный контроль", "История")
+        first = event(2, "Экзамен", "Химия")
+        middle = event(3, "Экзамен", "Алгебра")
+        last = event(4, "Экзамен", "Биология")
+        lecture = event(5, "Лекция", "Политология")
+        lessons = [control, last, lecture, middle, first]
+        for text, expected in (
+            ("С какого курса начинается моя зимняя сессия?", [first]),
+            ("Что откроет экзаменационную сессию?", [first]),
+            ("Когда старт сессии?", [first]),
+            ("Чем завершится сессия?", [last]),
+            ("Какой предмет закрывает сессию?", [last]),
+            ("Покажи начало и конец сессии", [first, last]),
+            ("Открой расписание сессии", [first, middle, last]),
+            ("Когда первый текущий контроль в сессию?", [control]),
+            ("Когда последняя лекция в экзаменационную сессию?", [lecture]),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_schedule_request(text))
+                self.assertEqual(query_schedule(text, lessons, NOW).lessons, expected)
+
+        self.assertFalse(is_schedule_request("Какие правила допуска к сессии?"))
+        self.assertFalse(is_schedule_request("Как закрыть сессию досрочно?"))
+        self.assertFalse(
+            query_schedule("Начало сессии", [control, lecture], NOW).lessons
+        )
+        conflict = dict(first, title="Физика")
+        result = query_schedule("Когда начнётся сессия?", [first, conflict], NOW)
+        self.assertFalse(result.lessons)
+        self.assertIn("Уточни", result.text)
+
     def test_relative_command_date(self):
         """Сохраняет дату занятия, даже если она стоит перед смещением напоминания."""
         for text, expected in (

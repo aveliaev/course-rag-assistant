@@ -192,14 +192,19 @@ def load_schedule(owner: str, now: datetime) -> tuple[list[dict], bool]:
 
 
 EXAM = r"\b(?:экзамен\w*|экз|экзмен|экан|экзам|экзик|exam)\b"
+SESSION = r"\bсесси(?:я|и|ю|ей|ею|й|ям|ях|ями)\b"
+SESSION_START = r"\b(?:начал|начин|начн|старт|откры(?:ва|л|ти)|откро(?:ет|ют))\w*"
+SESSION_END = r"\b(?:конец|конца|конце|концу|оконч|заканч|законч|заверш|закры(?:ва|л|ти)|закро(?:ет|ют))\w*"
 CREDIT = r"\bзачет(?:а|у|ом|е|ы|ов|ам|ами|ах)?\b"
-CONTROL = r"\b(?:рубежн\w* контрол\w*|трк|контрольн(?:ая|ые|ый|ую|ой|ых|ого|ым))\b"
+CONTROL = (
+    r"\b(?:(?:текущ|рубежн)\w* контрол\w*|трк|контрольн(?:ая|ые|ый|ую|ой|ых|ого|ым))\b"
+)
 GAP = r"\b(?:перерыв\w*|окн[оа]|свободн\w* врем\w*|между парами)\b"
 LINK = r"\b(?:ссылк\w*|линк\w*|зум\w*|zoom|телемост\w*|подключиться|трансляци\w*)\b"
 LESSON = r"\b(?:пар(?:а|ы|у|е|ой|ами|ах)?|заняти\w*|лекци\w*|семинар\w*|аудитори\w*)\b"
 POLICY = (
     r"\b(?:правил|положени|регламент|приказ|документ|справк|пересда|перенос|перенест|"
-    r"пропус|опозд|отчисл|допуск|апелляц|стипенд|разрешен|порядок|как сда|как проход|как перес|"
+    r"пропус|опозд|отчисл|допуск|апелляц|стипенд|разрешен|порядок|как сда|как проход|как перес|как закры|"
     r"сколько раз|можно ли|что делать|обязан|требован|оценк|формул|не сдал)"
 )
 
@@ -226,14 +231,16 @@ def is_schedule_request(text: str) -> bool:
         )
     if re.search(r"\bчто (?:у меня|будет).*(?:сегодня|завтра|послезавтра)\b", q):
         return True
-    if not any(re.search(p, q) for p in (EXAM, CONTROL, CREDIT, LESSON)):
+    if re.search(SESSION, q) and re.search(f"{SESSION_START}|{SESSION_END}", q):
+        return True
+    if not any(re.search(p, q) for p in (EXAM, CONTROL, CREDIT, LESSON, SESSION)):
         return False
     return bool(
         re.search(
             r"\b(?:когда|где|во сколько|сколько|како|каки|кака|покаж|найди|ближайш|следующ|"
             r"перв|последн|втор|есть ли|что у меня|что будет|мои|список|сегодня|завтра|"
-            r"послезавтра|сейчас|перед|до|после|накануне|кто вед|кто буд|аудитори)|"
-            r"^(?:экзамены|пары|занятия|зачеты|контрольные)\b|"
+            r"послезавтра|сейчас|перед|до\b|после|накануне|кто вед|кто буд|аудитори)|"
+            r"^(?:экзамены|пары|занятия|зачеты|контрольные|сессия)\b|"
             rf"\b(?:{'|'.join(DAYS)}|\d{{1,2}}[ ./](?:{'|'.join(MONTHS)}|\d{{1,2}}))\b",
             q,
         )
@@ -339,7 +346,9 @@ def query_schedule(
     if (
         re.search(r"\b(?:напомн|дедлайн|задач|запиши|добавь)", q)
         and re.search(r"\bза ", q)
-        and not any(re.search(p, q) for p in (EXAM, CREDIT, CONTROL, LESSON, GAP, LINK))
+        and not any(
+            re.search(p, q) for p in (EXAM, CREDIT, CONTROL, LESSON, SESSION, GAP, LINK)
+        )
     ):
         return ScheduleResult("Уточни, к какому занятию привязать напоминание.", [])
     # Дата может стоять до «за 15 минут до пары». Предмет и время задачи
@@ -359,8 +368,12 @@ def query_schedule(
         return ScheduleResult(
             "Проверь дату занятия.", [], "get_breaks" if gaps else "get_schedule"
         )
+    # Сессия подразумевает экзамены, если студент не указал другой вид занятия.
+    session = bool(re.search(SESSION, q))
+    if session:
+        q = re.sub(rf"\bэкзаменационн\w* (?={SESSION})", "", q)
     kinds = (EXAM, CONTROL, CREDIT, "лекци", "семинар", "консультаци")
-    kind = next((p for p in kinds if re.search(p, q)), None)
+    kind = next((p for p in kinds if re.search(p, q)), EXAM if session else None)
     upcoming = bool(re.search(r"\b(?:ближайш|следующ\w*\b(?! недел))", q))
     selected = []
     subject = _subject(q, link)
@@ -392,6 +405,13 @@ def query_schedule(
     last = bool(re.search(r"\bпоследн", q))
     second = bool(re.search(r"\bвтор(?:ого|ой|ая|ую|ое|ому)\b", q))
     first = upcoming or bool(re.search(r"\bперв", q))
+    if session and kind == EXAM:
+        first = first or bool(re.search(SESSION_START, q))
+        last = last or bool(re.search(SESSION_END, q))
+        if first and last and not upcoming:
+            edges = {selected[0][0], selected[-1][0]}
+            selected = [row for row in selected if row[0] in edges]
+            first = last = False
     if relative and len(selected) > 1 and not (first or last or second):
         return ScheduleResult(
             "Нашёл несколько подходящих занятий. Уточни предмет, дату или какое по счёту занятие выбрать.",
