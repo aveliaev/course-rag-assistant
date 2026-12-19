@@ -11,9 +11,11 @@ from unittest.mock import patch
 from fkn_assistant.applications.schedule import (
     MOSCOW,
     ScheduleUnavailable,
+    generic_lesson_reference,
     is_schedule_request,
     load_schedule,
     query_schedule,
+    summarize_lessons,
 )
 
 NOW = datetime(2026, 12, 14, 8, tzinfo=MOSCOW)
@@ -351,6 +353,154 @@ class CalendarQueries(unittest.TestCase):
         self.assertIn("занятий нет", result.text)
         self.assertIn("12:00–15:00", result.text)
         self.assertIn("есть занятия", self.query("Окно с 14:30 до 15:10?").text)
+
+    def test_point_and_explicit_boundaries(self):
+        """Момент внутри пары отличается от её точного начала и окончания."""
+        for question, indices in (
+            ("Что идёт в 10:37?", [1]),
+            ("Что начинается в 10:37?", []),
+            ("Какая пара идёт в 11?", [2]),
+            ("Какое занятие закончится в 11:00?", [1]),
+            ("Что в 12:00?", []),
+            ("Занятия в три дня", [3]),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(
+                    self.query(question).lessons, [self.rows[i] for i in indices]
+                )
+        self.assertIn("есть занятия", self.query("Я свободна сегодня в 11:48?").text)
+        self.assertIn("занятий нет", self.query("Я свободна в 12:00?").text)
+
+    def test_original_interval_and_break_length(self):
+        """Сохраняет обе границы интервала, даже если его пересказ потерял одну."""
+        result = query_schedule(
+            "сегодня до 15:00",
+            self.rows,
+            self.now,
+            tool="get_breaks",
+            requested_fields="Свободно сегодня между 14:50 и 15:08?",
+        )
+        self.assertIn("есть занятия", result.text)
+        self.assertIn("15:00–16:00", result.text)
+        longest = self.query("Самое длинное окно сегодня")
+        self.assertIn("12:00–15:00 (180 мин)", longest.text)
+        self.assertNotIn("09:00", longest.text)
+        self.assertIn("занятий нет", self.query("Я завтра свободна с 9 до 14?").text)
+
+    def test_break_between_requested_events(self):
+        """Не считает весь промежуток свободным, если внутри есть третье занятие."""
+        result = self.query("Перерыв между семинаром и лекцией")
+        self.assertIn("12:00–15:00 (180 мин)", result.text)
+        self.assertNotIn("09:00", result.text)
+        result = self.query("Окно от конца лекции до семинара")
+        self.assertIn("16:00–20:00 (240 мин)", result.text)
+        self.assertIn("другие занятия", result.text)
+
+    def test_arrival_relative_to_selected_lesson(self):
+        """Сравнивает прибытие с часами выбранного события, в том числе с его концом."""
+        for clock, answer in (
+            ("14:41", "19 мин"),
+            ("15:00", "ровно к началу"),
+            ("15:06", "опоздание составит 6 мин"),
+            ("половине четвёртого", "опоздание составит 30 мин"),
+            ("16:00", "уже закончится"),
+        ):
+            with self.subTest(clock=clock):
+                result = query_schedule(
+                    f"Лекция в {clock}",
+                    [self.rows[3]],
+                    self.now,
+                    requested_fields=f"А если я доберусь к {clock}?",
+                    referenced=True,
+                )
+                self.assertEqual(result.lessons, [self.rows[3]])
+                self.assertIn(answer, result.text)
+
+    def test_modality_in_filtered_lists(self):
+        """Дистанционные занятия ищем только среди показанных, без домыслов о пустом поле."""
+        previous = [self.rows[0], self.rows[4], dict(self.rows[5], room="")]
+        for detail, expected in (
+            ("Сколько из них очных?", [previous[0]]),
+            ("Какие можно посетить удалённо?", [previous[1]]),
+            ("А из дома?", [previous[1]]),
+        ):
+            with self.subTest(detail=detail):
+                result = query_schedule(
+                    "Занятия",
+                    previous,
+                    self.now,
+                    referenced=True,
+                    requested_fields=detail,
+                )
+                self.assertEqual(result.lessons, expected)
+        self.assertEqual(
+            self.query("Смогу из дома подключиться к лекции?").lessons, [self.rows[3]]
+        )
+        self.assertIn(
+            "формат не указан — 1", summarize_lessons("Сколько занятий?", previous)
+        )
+        self.assertIsNone(summarize_lessons("Во сколько семинар?", previous))
+
+    def test_mixed_days_and_count_before_limit(self):
+        """Проверяет совпадение форматов в пределах московской даты и полный итог."""
+        another_day = [
+            dict(
+                row,
+                start=row["start"].replace("-05T", "-06T"),
+                end=row["end"].replace("-05T", "-06T"),
+            )
+            for row in self.rows[:4]
+        ]
+        result = query_schedule(
+            "Сколько занятий, в какие дни есть и очные, и онлайн?",
+            self.rows + another_day,
+            self.now,
+        )
+        self.assertIn("Всего занятий — 10, очно — 8, онлайн — 2", result.text)
+        self.assertIn("5 марта", result.text.splitlines()[1])
+        self.assertNotIn("6 марта", result.text.splitlines()[1])
+        self.assertEqual(len(result.lessons), 8)
+
+    def test_calendar_range_is_not_a_clock_interval(self):
+        """Границы дат и времени применяются независимо, список ссылок не обрезается до одной."""
+        extra = []
+        for days in (1, 2):
+            start = self.now.replace(hour=17) + timedelta(days=days)
+            extra.append(
+                dict(
+                    self.rows[5],
+                    start=start.isoformat(),
+                    end=(start + timedelta(hours=1)).isoformat(),
+                )
+            )
+        result = query_schedule(
+            "Онлайн-занятия с 5 по 6 марта после 16:00", self.rows + extra, self.now
+        )
+        self.assertEqual(result.lessons, self.rows[4:] + extra[:1])
+        weekdays = query_schedule(
+            "Покажи онлайн-занятия с пятницы по субботу после 16:00",
+            self.rows + extra,
+            self.now,
+        )
+        self.assertEqual(weekdays.lessons, result.lessons)
+        links = query_schedule(
+            "Пришли ссылки на эти занятия", result.lessons, self.now, referenced=True
+        )
+        self.assertEqual(links.lessons, result.lessons)
+        self.assertEqual(links.text.count("не прикреплена"), 3)
+
+    def test_reference_without_new_constraints(self):
+        """Уточнение предмета, вида, номера или даты требует повторного поиска."""
+        self.assertTrue(generic_lesson_reference("За час до начала занятия", self.rows))
+        self.assertTrue(generic_lesson_reference("Сразу после пары", self.rows))
+        for detail in (
+            "до первой пары",
+            "до пары по праву",
+            "завтра до пары",
+            "до лекции",
+        ):
+            with self.subTest(detail=detail):
+                self.assertFalse(generic_lesson_reference(detail, self.rows))
 
 
 class ScheduleFileTests(unittest.TestCase):
