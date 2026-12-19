@@ -10,7 +10,7 @@ from fkn_assistant.applications.deadlines import (
     reminder_request,
 )
 from fkn_assistant.applications.eligibility import THIRD_PARTY
-from fkn_assistant.applications.forms import LOST_PASS, RULES, extract
+from fkn_assistant.applications.forms import FORM_ORDER, LOST_PASS, RULES, extract
 from fkn_assistant.applications.tool_plan import (
     TRANSITION,
     message_fragments,
@@ -47,7 +47,7 @@ _UPDATE = {
         r"^(?:на )?(?:для .+|по месту требования|русск\w*|английск\w*|бумажн\w*|электронн\w*|(?:\d+|один|одна|два|две|три|четыре|пять) (?:копи|экземпляр)\w*|english|russian|for .+)\b"
     ),
     "prepare_temporary_pass": re.compile(
-        r"^(?:(?:в )?(?:корпус[еа]? )?demo_\w+|забыл[аи]?|потерял[аи]?|(?:на )?(?:сегодня|завтра)|\d{4}-\d\d-\d\d)\b"
+        r"^(?:(?:в )?(?:корпус[еа]? )?demo_\w+|забыл[аи]?|(?:на )?(?:сегодня|завтра)|\d{4}-\d\d-\d\d)\b"
     ),
 }
 
@@ -65,12 +65,31 @@ def _loss_answer(text: str) -> bool:
     )
 
 
+def _multiple_orders(tool: str, parts: list[str], message: str) -> bool:
+    """Для одного вида документа хранилище поддерживает один открытый черновик."""
+    orders = 0
+    for part in parts:
+        phrase = _QUOTED.sub(" ", part.casefold())
+        if (
+            _OBJECT[tool].search(phrase)
+            and FORM_ORDER.search(phrase)
+            and allow_write(tool, part, message)
+        ):
+            orders += 1
+            if orders > 1:
+                return True
+    return False
+
+
 def form_guidance(message: str, now: datetime) -> str | None:
     """Объясняет ограничения без выдачи разрешения на создание или отправку заявки."""
     if not any(pattern.search(message.casefold()) for pattern in _OBJECT.values()):
         return None
     if THIRD_PARTY.search(message) or _OTHER.search(message.casefold()):
         return "Заявку можно оформить только для себя. Другому студенту нужно обратиться из своего аккаунта."
+    parts = message_fragments(message)
+    if any(_multiple_orders(tool, parts, message) for tool in _OBJECT):
+        return "Пришли каждую заявку отдельным сообщением. Заверши оформление первой, прежде чем начать вторую."
     if _OBJECT["prepare_temporary_pass"].search(message.casefold()):
         rule = RULES["temp_pass"]
         building = extract("temp_pass", message, now).get("building")
@@ -141,10 +160,8 @@ def allow_write(tool: str, query: str, message: str, *, active: bool = False) ->
     if _OBJECT[tool].match(phrase) or phrase.startswith("временный пропуск"):
         return not _QUESTION.search(re.split(r"[.!?;]", before)[-1])
     return bool(
-        re.search(
-            r"\b(?:оформи|закажи|сделай|подготовь|составь|нуж(?:н\w*|ен)|мне бы|требуется|хочу|забыл[аи]?|потерял[аи]?|forgot|lost|need|order)\b",
-            phrase,
-        )
+        FORM_ORDER.search(phrase)
+        or re.search(r"\b(?:забыл[аи]?|потерял[аи]?|forgot|lost)\b", phrase)
     )
 
 
@@ -174,6 +191,8 @@ def _continues_form(tool: str, left: str, right: str) -> bool:
 def form_requests(tool: str, message: str, active: bool) -> dict[str, str]:
     """Привязывает выбор модели к исходным полям одной заявки, включая причину до просьбы."""
     parts = message_fragments(message)
+    if _multiple_orders(tool, parts, message):
+        return {}
     # Название документа и просьба о нём могут быть в соседних предложениях.
     # Склеиваем только дословный фрагмент, сохраняя ограничения и другие поручения.
     grouped = []

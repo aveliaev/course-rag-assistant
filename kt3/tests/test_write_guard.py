@@ -2,7 +2,13 @@
 
 import unittest
 
-from fkn_assistant.applications.write_guard import allow_write, deadline_requests
+from fkn_assistant.applications.forms import extract
+from fkn_assistant.applications.write_guard import (
+    allow_write,
+    deadline_requests,
+    form_guidance,
+    form_requests,
+)
 from datetime import datetime
 
 TASK = "create_deadline"
@@ -103,3 +109,82 @@ class WriteGuardTests(unittest.TestCase):
                 self.assertFalse(
                     allow_write(tool, "Подтверждаю", "Подтверждаю", active=True)
                 )
+
+    def test_pass_incident_is_not_the_destination(self):
+        """Из предыстории берём причину, а место и дату — из просьбы о пропуске."""
+        now = datetime.fromisoformat("2026-03-04T08:00:00+03:00")
+        for incident, request, expected in (
+            (
+                "Сегодня выронил карту в DEMO_B.",
+                "Оформи мне временный пропуск на завтра в DEMO_A",
+                {"reason": "lost", "date": "2026-03-05", "building": "DEMO_A"},
+            ),
+            (
+                "Пропуск я забыла 2026-03-02 в DEMO_A.",
+                "Нужен временный в DEMO_B на сегодня.",
+                {"reason": "forgot", "date": "2026-03-04", "building": "DEMO_B"},
+            ),
+            (
+                "Потерял пропуск вчера в DEMO_X.",
+                "Сделай временный пропуск",
+                {"reason": "lost"},
+            ),
+        ):
+            text = f"{incident} {request}"
+            with self.subTest(text=text):
+                self.assertEqual(form_requests(PASS, text, False), {"f1": text})
+                self.assertEqual(extract("temp_pass", text, now), expected)
+                self.assertIsNone(form_guidance(text, now))
+
+    def test_active_pass_needs_a_related_reason(self):
+        """Утрата другого предмета не является ответом о причине оформления пропуска."""
+        now = datetime.fromisoformat("2026-03-04T08:00:00+03:00")
+        for text in (
+            "У меня потерялась ручка",
+            "Потерял кошелёк",
+            "Выронил телефон",
+            "Книга потерялась",
+            "I lost my keys",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(form_requests(PASS, text, True))
+                self.assertNotIn("reason", extract("temp_pass", text, now))
+        for text in (
+            "Потерял",
+            "Выронила его в трамвае и не нашла.",
+            "Карта потерялась",
+            "Я потерял свой пропуск",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(form_requests(PASS, text, True))
+                self.assertEqual(extract("temp_pass", text, now)["reason"], "lost")
+
+    def test_separate_same_kind_orders(self):
+        """Две самостоятельные заявки одного вида нельзя слить или записать по очереди."""
+        now = datetime.fromisoformat("2026-03-04T08:00:00+03:00")
+        for tool, text in (
+            (
+                CERT,
+                "Оформи справку для работодателя на русском в бумажном виде. Закажи справку для визы на английском в электронном виде.",
+            ),
+            (CERT, "Нужна справка в банк и подготовь справку в деканат"),
+            (
+                PASS,
+                "Закажи временный пропуск на сегодня в DEMO_A. Оформи пропуск на завтра в DEMO_B",
+            ),
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(form_requests(tool, text, False))
+                self.assertFalse(form_requests(tool, text, True))
+                self.assertIn("отдельн", form_guidance(text, now))
+
+    def test_certificate_context_is_not_an_order(self):
+        """Описание адресата и единственная просьба относятся к одной справке."""
+        now = datetime.fromisoformat("2026-03-04T08:00:00+03:00")
+        text = "Справку об обучении потребовали в консульстве. Закажи мне электронную"
+        self.assertEqual(form_requests(CERT, text, False), {"f1": text})
+        self.assertIsNone(form_guidance(text, now))
+        self.assertEqual(
+            extract("enrollment_certificate", text, now),
+            {"purpose": "в консульстве", "format": "electronic"},
+        )

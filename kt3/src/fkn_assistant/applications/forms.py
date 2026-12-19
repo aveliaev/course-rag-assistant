@@ -50,10 +50,17 @@ _COPIES = re.compile(
     rf"(?<!\w)(-?\d+|{'|'.join(NUMBERS)})\s+"
     r"(?:(?:бумажн|электронн|заверенн)\w*\s+)?(?:экземпляр\w*|копи\w*|cop(?:y|ies))\b"
 )
-# Однозначное описание потери, в том числе в ответе на вопрос о причине.
+# Отдельный ответ о причине допустим без объекта. В развёрнутом ответе
+# проверяем, что потеряли именно пропуск, карту или упомянутый ранее предмет.
+_LOSS = r"(?:потеря[лн]\w*|утеря[лн]\w*|потеря|утеря|выронил[аи]?|lost)"
+_PASS_ITEM = r"(?:пропуска?|карт[ауые]|его|е[её]|pass|card|it)"
 LOST_PASS = re.compile(
-    r"\b(?:потеря[лн]\w*|утеря[лн]\w*|потеря|утеря|lost|"
-    r"выронил[аи]?(?:\s+(?:его|е[её]|пропуск|карт\w*)\b|[.,!]|$))"
+    rf"\b{_LOSS}\s+(?:(?:свой|свою|мой|мою|my|the)\s+)?{_PASS_ITEM}\b|"
+    rf"\b{_PASS_ITEM}\s+(?:я\s+)?{_LOSS}\b|"
+    rf"(?:^|[.,;!]\s*)(?:(?:я|свой|i|где-то)\s+)*{_LOSS}(?=\s*(?:$|[.,;!]))"
+)
+FORM_ORDER = re.compile(
+    r"\b(?:оформи|закажи|сделай|подготовь|составь|нуж(?:н\w*|ен)|мне бы|требуется|хочу|need|order)\b"
 )
 
 LABELS = {
@@ -139,6 +146,16 @@ def extract(route, text, now):
     s = text.lower()
     values = {}
     if route == "temp_pass":
+        lost = LOST_PASS.search(s)
+        incident = lost or re.search(
+            r"забы[лв]|forgot|оставил[аи]?\s+(?:свой |свою )?(?:пропуск|карт\w*)", s
+        )
+        if incident:
+            values["reason"] = "lost" if lost else "forgot"
+            # У происшествия и заявки могут быть разные даты и места.
+            # При отдельной просьбе берём эти поля только из самой просьбы.
+            if order := FORM_ORDER.search(s, incident.end()):
+                s = s[order.start() :]
         for name, days in (
             ("вчера|yesterday", -1),
             ("завтра|tomorrow", 1),
@@ -157,12 +174,6 @@ def extract(route, text, now):
         match = re.search(r"\bdemo_[a-z0-9]+\b", s)
         if match:
             values["building"] = match[0].upper()
-        if re.search(
-            r"забы[лв]|forgot|оставил[аи]?\s+(?:свой |свою )?(?:пропуск|карт\w*)", s
-        ):
-            values["reason"] = "forgot"
-        if LOST_PASS.search(s):
-            values["reason"] = "lost"
     else:
         for pattern, key, val in (
             (r"французск|french", "language", "fr"),
