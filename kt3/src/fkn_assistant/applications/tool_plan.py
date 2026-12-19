@@ -1,4 +1,4 @@
-"""План действий по исходным репликам. Модель и источники не создают команды записи."""
+"""Локальный план для явного запуска --tools-only и общие типы шагов."""
 
 import re
 from dataclasses import dataclass
@@ -75,6 +75,7 @@ class Step:
     name: str
     text: str
     use_lesson: bool = False
+    lesson_ref: str | None = None
 
 
 def split_commands(text):

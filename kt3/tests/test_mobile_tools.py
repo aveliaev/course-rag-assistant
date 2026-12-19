@@ -65,8 +65,10 @@ class PlanTests(unittest.TestCase):
                 self.assertNotIn("create_deadline", [s.name for s in build_plan(text)])
 
 
-class MobileToolsTests(unittest.TestCase):
+class MobileGatewayCase(unittest.TestCase):
     """Реальные транзакции PostgreSQL, контролируемые ответы Qdrant и GigaChat."""
+
+    tools_only = False
 
     def setUp(self):
         """Изолирует владельца, время и базу. Внешние запросы не выполняются."""
@@ -107,7 +109,11 @@ class MobileToolsTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             self.calendar = Mock(return_value=load_schedule(profile["id"], NOW))
         self.gateway = MobileGateway(
-            rag, profile, clock=lambda: self.now, schedule_provider=self.calendar
+            rag,
+            profile,
+            clock=lambda: self.now,
+            schedule_provider=self.calendar,
+            tools_only=self.tools_only,
         )
 
     def post(self, path, **body):
@@ -141,6 +147,12 @@ class MobileToolsTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         return reply
+
+
+class MobileToolsTests(MobileGatewayCase):
+    """Регрессия локального режима с выбором действий без внешней модели."""
+
+    tools_only = True
 
     def test_one_turn_all_nodes(self):
         """Соединяет проверенный источник, дату экзамена, дедлайн и две карточки."""

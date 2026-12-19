@@ -331,7 +331,9 @@ def _matches(title: str, words: list[str]) -> bool:
     )
 
 
-def query_schedule(text: str, lessons: list[dict], now: datetime) -> ScheduleResult:
+def query_schedule(
+    text: str, lessons: list[dict], now: datetime, *, tool: str | None = None
+) -> ScheduleResult:
     """Выбирает занятия по состоянию на момент сообщения, не подменяя пропущенное событие."""
     q = _normalize(text)
     if (
@@ -349,7 +351,8 @@ def query_schedule(text: str, lessons: list[dict], now: datetime) -> ScheduleRes
     ):
         q = re.sub(r"\b(?:в |к )?\d{1,2}:\d{2}\b", "", q[relative.end() :])
     now = now.astimezone(MOSCOW)
-    gaps, link = bool(re.search(GAP, q)), bool(re.search(LINK, q))
+    gaps = tool == "get_breaks" if tool else bool(re.search(GAP, q))
+    link = bool(re.search(LINK, q))
     try:
         first_day, last_day = _dates(full_request, now.date())
     except ValueError:

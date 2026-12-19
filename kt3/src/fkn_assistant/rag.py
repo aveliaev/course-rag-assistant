@@ -87,6 +87,7 @@ class Rag:
         fail=None,
         *,
         target_route=None,
+        budget=None,
     ):
         """Обрабатывает вопрос или нажатие и возвращает пару из ответа и внутренней трассировки.
 
@@ -98,7 +99,7 @@ class Rag:
         ответа.
         """
         start = time.monotonic()
-        deadline = Deadline(15)
+        deadline = Deadline(budget.remaining("rag", 15) if budget else 15)
         default_limit = 6
         if self.sandbox is None:
             default_limit = 5 if self.rewrite_query else 4

@@ -106,7 +106,15 @@ def mobile_reply(answer, trace):
 
 
 class MobileGateway:
-    def __init__(self, rag, profile, *, clock=None, schedule_provider=load_schedule):
+    def __init__(
+        self,
+        rag,
+        profile,
+        *,
+        clock=None,
+        schedule_provider=load_schedule,
+        tools_only=False,
+    ):
         """Закрепляет за локальным шлюзом один проверенный синтетический профиль."""
         if not profile.get("is_synthetic"):
             raise ValueError("Expected a synthetic profile")
@@ -115,9 +123,13 @@ class MobileGateway:
 
         self.clock = clock or (lambda: datetime.now(ZoneInfo("Europe/Moscow")))
         self.agenda = Agenda(str(profile["id"]), rag.sandbox.db, schedule_provider)
-        self.tools = MobileTools(self.agenda, self._answer)
+        if not tools_only and rag.client is None:
+            raise ValueError("Для выбора инструментов нужен клиент GigaChat")
+        self.tools = MobileTools(
+            self.agenda, self._answer, chooser=None if tools_only else rag.client
+        )
 
-    def _answer(self, session, text, now, button=None, target_route=None):
+    def _answer(self, session, text, now, button=None, target_route=None, budget=None):
         """Сохраняет правила Final для цитат, версий карточек и подтверждения кнопкой."""
         if target_route == DOCUMENTS and self.rag.search is None:
             return {
@@ -133,6 +145,7 @@ class MobileGateway:
             now.isoformat(),
             button,
             target_route=target_route,
+            budget=budget,
         )
         reply = mobile_reply(answer, trace)
         if button:
@@ -186,7 +199,7 @@ def main():
             search = CourseSearch(REPO)
             stack.callback(search.client.close)
             rag = Rag(search, client, sandbox=sandbox, final=True, threshold=threshold)
-        gateway = MobileGateway(rag, profiles[args.student])
+        gateway = MobileGateway(rag, profiles[args.student], tools_only=args.tools_only)
         # Serialize turns for this local demo's single PostgreSQL connection.
         server = stack.enter_context(
             HTTPServer(("127.0.0.1", args.port), handler_for(gateway, token))

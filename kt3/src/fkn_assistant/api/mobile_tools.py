@@ -1,14 +1,16 @@
-"""Последовательное исполнение плана Ворона в локальном HTTP-сервере iOS."""
+"""Выполнение вызовов GigaChat и отдельный локальный режим мобильного приложения."""
 
 import re
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 import psycopg
 
-from fkn_assistant.applications.deadlines import parse_deadline
+from fkn_assistant.applications.deadlines import named_lesson, parse_deadline
 from fkn_assistant.applications.schedule import ScheduleUnavailable, query_schedule
+from fkn_assistant.applications.tool_agent import InvalidCall, ToolAgent
+from fkn_assistant.model_client import ApiError
 from fkn_assistant.applications.tool_plan import (
     DOCUMENTS,
     FORM_TOOLS,
@@ -36,6 +38,7 @@ class Conversation:
     lesson: dict | None = None
     pending: str | None = None
     replies: OrderedDict = field(default_factory=OrderedDict)
+    recent: deque = field(default_factory=lambda: deque(maxlen=4))
 
 
 def _reply(text, status="answer", **extras):
@@ -80,10 +83,11 @@ def _task_text(task):
 class MobileTools:
     """Запускает только разрешённые действия из запроса, без исполнения текста ответа модели."""
 
-    def __init__(self, agenda, answer):
+    def __init__(self, agenda, answer, *, chooser):
         """Получает общее хранилище вкладок и проверенный вход в RAG и заявки."""
         self.agenda = agenda
         self.answer = answer
+        self.chooser = chooser
         self.sessions = OrderedDict()
 
     def _context(self, session, now):
@@ -115,13 +119,27 @@ class MobileTools:
             if original != turn.question:
                 return 422, {"code": "request_id_conflict"}
             return 200, reply
+        if self.chooser is None:
+            reply = self._local(turn, now, state)
+        else:
+            reply = self._model(turn, now, state)
+        if not turn.request_id and reply.get("tools") == ["search_documents"]:
+            reply.pop("tools")  # Совместимость с предыдущей версией приложения.
+        if turn.request_id and reply["status"] != "temporary_error":
+            state.replies[turn.request_id] = (turn.question, reply)
+            if len(state.replies) > MAX_REPLIES:
+                state.replies.popitem(last=False)
+        return 200, reply
+
+    def _local(self, turn, now, state):
+        """Обслуживает явный режим --tools-only, в котором нет внешнего клиента."""
         steps = build_plan(turn.question, state.forms)
         if state.pending and len(steps) == 1:
             steps = clarify_deadline(state.pending, steps[0], now)
         state.pending = None
         # У Final до 15 секунд на вопрос. Оставляем запас до тайм-аута iOS.
         if len(steps) > MAX_STEPS or sum(s.name == DOCUMENTS for s in steps) > 2:
-            return 200, _reply(
+            return _reply(
                 "Раздели запрос на несколько сообщений. Действия ещё не выполнены.",
                 "clarify",
                 tools=[],
@@ -136,19 +154,63 @@ class MobileTools:
                     "temporary_error",
                 )
             parts.append(part)
-        reply = _merge(parts, tools)
-        if len(steps) == 1 and steps[0].name == DOCUMENTS and not turn.request_id:
-            reply.pop("tools")  # Формат ответа для предыдущей версии приложения.
-        if turn.request_id and reply["status"] != "temporary_error":
-            state.replies[turn.request_id] = (turn.question, reply)
-            if len(state.replies) > MAX_REPLIES:
-                state.replies.popitem(last=False)
-        return 200, reply
+        return _merge(parts, tools)
 
-    def _execute(self, step, session, now, state, tools):
+    def _model(self, turn, now, state):
+        """Запрашивает новое решение после каждого результата, сохраняя уже сделанное."""
+        agent = ToolAgent(self.chooser, turn.question, now, state)
+        parts, tools = [], []
+        pending = state.pending
+        state.pending = None
+        try:
+            while True:
+                step = agent.choose()
+                if step is None:
+                    if not parts:
+                        parts.append(
+                            _reply("Уточни, что нужно найти или сделать.", "clarify")
+                        )
+                    break
+                part = self._execute(step, turn.session_id, now, state, tools, agent)
+                parts.append(part)
+                if step.name == "clarify":
+                    break
+                agent.observe(part)
+        except InvalidCall:
+            if not parts:
+                state.pending = pending
+            parts.append(
+                _reply(
+                    "Не удалось проверить следующий шаг. Уточни просьбу отдельным сообщением.",
+                    "clarify",
+                )
+            )
+        except (ApiError, TimeoutError, psycopg.Error):
+            parts.append(
+                _reply(
+                    "Не удалось выполнить следующий шаг. Попробуй позже.",
+                    "temporary_error",
+                )
+            )
+
+        result = _merge(parts, tools)
+        if result["status"] == "temporary_error":
+            state.pending = pending
+        else:
+            state.recent.append({"message": turn.question[:400], "tools": list(tools)})
+        return result
+
+    def _execute(self, step, session, now, state, tools, agent=None):
         """Передаёт следующему шагу только однозначный результат расписания."""
         if step.name == "help":
             return _reply(HELP)
+        if step.name == "clarify":
+            return _reply(
+                "Уточни, что нужно найти или сделать. Для отправки заявки нажми кнопку на карточке."
+                if state.forms
+                else "Уточни, что нужно найти или сделать.",
+                "clarify",
+            )
         if step.name == "uncertain":
             return _reply(
                 "Пропустил действие. Если оно нужно, отправь отдельную команду без условия.",
@@ -156,14 +218,17 @@ class MobileTools:
             )
         if step.name == "no_action":
             return _reply("Пропустил это действие.")
-        if step.name == "schedule":
-            state.lesson = None
+        if step.name in ("schedule", "get_schedule", "get_breaks"):
+            if step.name != "get_breaks":
+                state.lesson = None
             try:
                 lessons, demo = self.agenda.schedule(now)
             except ScheduleUnavailable:
-                tools.append("get_schedule")
+                tools.append(step.name if agent else "get_schedule")
                 return _reply("Расписание временно недоступно.", "temporary_error")
-            result = query_schedule(step.text, lessons, now)
+            result = query_schedule(
+                step.text, lessons, now, tool=step.name if agent else None
+            )
             tools.append(result.tool)
             if len(result.lessons) == 1:
                 state.lesson = result.lessons[0]
@@ -181,24 +246,36 @@ class MobileTools:
                 deadlines=tasks,
             )
         if step.name == "create_deadline":
-            return self._create(step, now, state, tools)
-        if state.forms and re.fullmatch(
-            r"(?i)(да|подтверждаю|отправь|отмена|отмени)[.! ]*", step.text
+            lesson = agent.lessons.get(step.lesson_ref) if agent else state.lesson
+            return self._create(step, now, state, tools, lesson)
+        if (
+            agent is None
+            and state.forms
+            and re.fullmatch(
+                r"(?i)(да|подтверждаю|отправь|отмена|отмени)[.! ]*", step.text
+            )
         ):
             return _reply(
                 "Используй кнопку на нужной карточке, чтобы подтвердить или отменить заявку.",
                 "clarify",
             )
         tools.append(FORM_TOOLS.get(step.name, "search_documents"))
-        reply = self.answer(session, step.text, now, target_route=step.name)
+        reply = self.answer(
+            session,
+            step.text,
+            now,
+            target_route=step.name,
+            budget=agent.deadline if agent else None,
+        )
         if card := reply.get("draft"):
             state.forms[card["route"]] = card["draft_id"]
         return reply
 
-    def _create(self, step, now, state, tools):
+    def _create(self, step, now, state, tools, lesson):
         """Записывает только полную задачу с однозначным будущим сроком."""
-        if step.use_lesson and state.lesson and "get_schedule" not in tools:
-            # Перед записью по ссылке из прошлого сообщения проверяем обновления календаря.
+        explicit = step.lesson_ref and named_lesson(step.text)
+        if step.use_lesson and lesson and (explicit or "get_schedule" not in tools):
+            # Сверяем привязку даты с исходной просьбой, даже если модель перефразировала поиск.
             try:
                 current, _ = self.agenda.schedule(now)
             except ScheduleUnavailable:
@@ -206,19 +283,24 @@ class MobileTools:
                     "Не удалось проверить дату занятия. Дедлайн не добавлен.",
                     "temporary_error",
                 )
-            if state.lesson not in current:
+            if lesson not in current:
                 state.lesson = None
                 return _reply(
                     "Расписание изменилось. Запроси занятие заново. Дедлайн не добавлен.",
                     "clarify",
                 )
-        if step.use_lesson and not state.lesson:
+            if explicit and query_schedule(
+                step.text, current, now, tool="get_schedule"
+            ).lessons != [lesson]:
+                state.lesson = None
+                lesson = None
+        if step.use_lesson and not lesson:
             state.pending = step.text
             return _reply(
                 "Дедлайн не добавлен. Уточни, к какому занятию его привязать.",
                 "clarify",
             )
-        spec = parse_deadline(step.text, now, state.lesson if step.use_lesson else None)
+        spec = parse_deadline(step.text, now, lesson if step.use_lesson else None)
         if spec.error:
             if spec.reason in ("date", "title"):
                 state.pending = step.text

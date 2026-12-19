@@ -150,6 +150,33 @@ def needs_lesson(text: str) -> bool:
     return bool(_EVENT.search(text) or (offset and offset["direction"].lower() == "за"))
 
 
+def named_lesson(text: str) -> bool:
+    """Отличает явно названное занятие от ссылки «до него» для проверки выбранного события."""
+    event = _EVENT.search(text)
+    return bool(
+        event
+        and not re.search(
+            r"\b(?:него|не[её]|них|этого|этим|нему|ней|ним)$", event[0], re.I
+        )
+    )
+
+
+def specify_lesson(pending: str, clarification: str) -> str | None:
+    """Уточняет порядковый номер занятия в исходном сроке, сохраняя величину смещения."""
+    event = _EVENT.search(pending)
+    if not event:
+        return None
+    selected = re.sub(
+        r"^(?:до|перед|после)\s+", "", clarification.strip(" .!"), flags=re.I
+    )
+    if len(selected.split()) == 1:
+        if not named_lesson(pending):
+            return None
+        selected += " " + event[0].split()[-1]
+    prefix = " ".join(x for x in (event["relation"], event["point"]) if x)
+    return pending[: event.start()] + prefix + " " + selected + pending[event.end() :]
+
+
 def _calendar_day(match: re.Match, today: date) -> date:
     """Находит календарную дату. Для дня и месяца без года допускает переход через Новый год."""
     if match["relative"]:

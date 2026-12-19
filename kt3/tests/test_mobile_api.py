@@ -46,6 +46,20 @@ class MobileTests(unittest.TestCase):
         rag = Rag(self.search, self.client, sandbox=self.sandbox, final=True)
         self.gateway = MobileGateway(rag, self.profile)
 
+    def select(self, name, query):
+        """Сценарий решения GigaChat из одного шага и завершения."""
+        self.client.choose_tool.side_effect = [
+            {
+                "role": "assistant",
+                "content": "",
+                "function_call": {
+                    "name": name,
+                    "arguments": {"query": query},
+                },
+            },
+            None,
+        ]
+
     def send(self, **body):
         """Передаёт JSON выбранного хода мобильному шлюзу без запуска HTTP-сервера."""
         payload = {"session_id": self.session} | body
@@ -62,6 +76,7 @@ class MobileTests(unittest.TestCase):
             "stop",
             "fixture",
         )
+        self.select("search_documents", "Как подать апелляцию?")
         status, reply = self.send(question="Как подать апелляцию?")
         self.assertEqual(status, 200)
         return reply
@@ -111,6 +126,7 @@ class MobileTests(unittest.TestCase):
             ),
             ["confirmation"],
         )
+        self.select("prepare_certificate", "Справка об обучении на русском")
         _, reply = self.send(question="Справка об обучении на русском")
         self.assertIsNone(self.sandbox.handle.call_args.args[4])
         self.assertEqual(reply["draft"]["fields"], {"copies": "1"})
