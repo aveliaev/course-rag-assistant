@@ -92,3 +92,22 @@ class MobileDatasetTests(unittest.TestCase):
                 mobile.run_cases(rag, "independent-50", output)
             self.assertEqual(output.read_bytes(), original)
             rag.client.authenticate.assert_called_once()
+
+    def test_partial_run_keeps_errors_and_rejects_split_users(self):
+        """Сохраняет сбой в журнале и исключает пропуски, смену условий и разрыв контекста."""
+        cases = [dict(id=str(n), student=user) for n, user in enumerate("abbc")]
+        meta = {"sha256": "digest", "model": "v1"}
+        with TemporaryDirectory() as tmp:
+            src = Path(tmp) / "prior.jsonl"
+            lines = [json.dumps({"meta": meta})] + [
+                json.dumps(dict(id=case["id"], submitted=0, error={"code": 429}))
+                for case in cases
+            ]
+            for indexes in ([0], [0, 2], [0, 1, 2], [0, 1, 3], [0, 1, 2, 3, 4]):
+                src.write_text("\n".join(lines[i] for i in indexes))
+                with self.assertRaises(ValueError):
+                    mobile.checked_prefix(src, meta, cases)
+            src.write_text("\n".join(lines[:2]) + "\n")
+            self.assertEqual(mobile.checked_prefix(src, meta, cases), lines[1:2])
+            with self.assertRaises(ValueError):
+                mobile.checked_prefix(src, meta | {"model": "v2"}, cases)
