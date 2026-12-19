@@ -136,6 +136,64 @@ class GigaChat:
         deadline.remaining("tokens", 3)
         return counts
 
+    def choose_tool(
+        self,
+        messages: list[dict],
+        functions: list[dict],
+        deadline: Deadline,
+        *,
+        timeout: float,
+    ) -> dict | None:
+        """Запрашивает один шаг через нативный формат GigaChat v1.
+
+        В отличие от OpenAI SDK, API v1 передаёт arguments объектом и хранит
+        functions_state_id в сообщении assistant. Свободный текст модели отбрасываем.
+        """
+        if not functions:
+            raise ApiError("tools", "empty_function_list")
+        self.authenticate(deadline)
+        payload = OPTIONS | {
+            "messages": messages,
+            "functions": functions,
+            "function_call": "auto",
+            "max_tokens": 1024,
+        }
+        response, request_id = self.post(
+            "tools",
+            CHAT,
+            json.dumps(payload, ensure_ascii=False).encode(),
+            "Bearer " + self.access_token,
+            "application/json",
+            deadline.remaining("tools", timeout),
+        )
+        deadline.remaining("tools", timeout)
+        try:
+            (choice,) = response["choices"]
+            message = choice["message"]
+            if message["role"] != "assistant":
+                raise ValueError
+            call = message.get("function_call")
+            if choice["finish_reason"] == "stop" and call is None:
+                return None
+            if choice["finish_reason"] != "function_call":
+                raise ValueError
+            name, args = call["name"], call["arguments"]
+            if name not in {f["name"] for f in functions} or not isinstance(args, dict):
+                raise ValueError
+            result = {
+                "role": "assistant",
+                "content": "",
+                "function_call": {"name": name, "arguments": args},
+            }
+            state_id = message.get("functions_state_id")
+            if state_id is not None:
+                if not isinstance(state_id, str) or not state_id.strip():
+                    raise ValueError
+                result["functions_state_id"] = state_id
+            return result
+        except (KeyError, TypeError, ValueError):
+            raise ApiError("tools", "invalid_provider_response", request_id) from None
+
     def generate(
         self,
         messages: list[Message],
