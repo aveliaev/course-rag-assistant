@@ -58,7 +58,9 @@ def _merge(parts, tools):
         status = "draft_ready"
     else:
         status = "partial"
-    result = _reply("\n\n".join(p["text"] for p in parts), status, tools=tools)
+    result = _reply(
+        "\n\n".join(dict.fromkeys(p["text"] for p in parts)), status, tools=tools
+    )
     cards = {}
     for part in parts:
         for key in ("sources", "lessons", "deadlines"):
@@ -172,6 +174,10 @@ class MobileTools:
                             _reply("Уточни, что нужно найти или сделать.", "clarify")
                         )
                     break
+                if step.name == "clarify" and any(
+                    p["status"] == "clarify" for p in parts
+                ):
+                    break
                 part = self._execute(step, turn.session_id, now, state, tools, agent)
                 parts.append(part)
                 if step.name == "clarify":
@@ -209,6 +215,20 @@ class MobileTools:
         if step.name == "help":
             return _reply(HELP)
         if step.name == "clarify":
+            if agent and len(agent.requests) == 1 and "create_deadline" not in tools:
+                # Уточнение может запросить сама модель до первого вызова записи.
+                request = next(iter(agent.requests.values()))
+                spec = parse_deadline(request, now)
+                if spec.reason in ("date", "title", "lesson"):
+                    state.pending = request
+                    return _reply(spec.error, "clarify")
+            if agent and re.search(
+                r"\b(?:если|при условии|в случае)\b", agent.message, re.I
+            ):
+                return _reply(
+                    "Пока ничего не записал. Подтверди действие отдельным сообщением с названием и сроком.",
+                    "clarify",
+                )
             return _reply(
                 "Уточни, что нужно найти или сделать. Для отправки заявки нажми кнопку на карточке."
                 if state.forms
@@ -230,6 +250,21 @@ class MobileTools:
             except ScheduleUnavailable:
                 tools.append(step.name if agent else "get_schedule")
                 return _reply("Расписание временно недоступно.", "temporary_error")
+            if agent and step.name == "get_schedule" and step.lesson_ref:
+                # Ссылка на встречу могла измениться после предыдущей реплики.
+                prior = agent.lessons[step.lesson_ref]
+                lessons = [
+                    lesson
+                    for lesson in lessons
+                    if all(
+                        lesson[key] == prior[key] for key in ("kind", "title", "start")
+                    )
+                ]
+                if len(lessons) != 1:
+                    tools.append(step.name)
+                    return _reply(
+                        "Расписание изменилось. Уточни занятие и дату.", "clarify"
+                    )
             result = query_schedule(
                 step.text, lessons, now, tool=step.name if agent else None
             )

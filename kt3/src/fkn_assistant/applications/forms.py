@@ -37,6 +37,10 @@ NUMBERS = {
     "zero": 0,
 }
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
+_COPIES = re.compile(
+    rf"(?<!\w)(-?\d+|{'|'.join(NUMBERS)})\s+"
+    r"(?:(?:бумажн|электронн|заверенн)\w*\s+)?(?:экземпляр\w*|копи\w*|cop(?:y|ies))\b"
+)
 LABELS = {
     "building": ("корпус", "building"),
     "reason": ("причину", "reason"),
@@ -91,6 +95,29 @@ def english(text):
     return not bool(re.search("[а-яё]", text, re.I))
 
 
+def _purpose(text):
+    """Отделяет адресата справки от формата, количества и языка в свободной фразе."""
+    if "по месту требования" in text:
+        return "по месту требования"
+    match = re.search(r"\b(?:цель\s*[:—-]\s*|для\s+)([^.,;!?]+)", text)
+    if match:
+        target = _COPIES.split(match[1], maxsplit=1)[0]
+        target = re.split(
+            r"\s+(?:на\s+(?:английск|русск)|(?:в\s+)?(?:бумажн|электронн)|"
+            r"справк[уаие]|пожалуйста|(?:нужн|оформ|подготов|сдела)\w*\b)",
+            target,
+            maxsplit=1,
+        )[0].strip()
+        if target:
+            return "для " + target
+    address = re.search(
+        r"\bв\s+(?!(?:бумажн|электронн|цифров|печатн|формат|виде|количеств|двух|тр[её]х))"
+        r"[а-яё][^.,;!?]*?(?=$|[,.;!?]|\s+(?:на\s+(?:английск|русск)|в\s+(?:бумажн|электронн)|пожалуйста))",
+        text,
+    )
+    return address[0].strip() if address else None
+
+
 def extract(route, text, now):
     """Извлекает только распознанные поля выбранной формы и вычисляет относительные даты от now."""
     s = text.lower()
@@ -114,7 +141,9 @@ def extract(route, text, now):
         match = re.search(r"\bdemo_[a-z0-9]+\b", s)
         if match:
             values["building"] = match[0].upper()
-        if re.search(r"забы[лв]|forgot", s):
+        if re.search(
+            r"забы[лв]|forgot|оставил[аи]?\s+(?:свой |свою )?(?:пропуск|карт\w*)", s
+        ):
             values["reason"] = "forgot"
         if re.search(r"потеря|утеря|lost", s):
             values["reason"] = "lost"
@@ -133,12 +162,9 @@ def extract(route, text, now):
         ):
             if re.search(pattern, s):
                 values[key] = val
-        purpose = re.search(r"(?:цель\s*[:—-]\s*|для\s+)([^.,;!?]+)", s)
-        if purpose and "purpose" not in values:
-            values["purpose"] = "для " + purpose[1].strip()
-        copies = re.search(
-            r"\b(-?\d+|" + "|".join(NUMBERS) + r")\s+(?:экземпляр|копи|cop(?:y|ies))", s
-        )
+        if purpose := _purpose(s):
+            values.setdefault("purpose", purpose)
+        copies = _COPIES.search(s)
         if copies:
             raw = copies[1]
             values["copies"] = NUMBERS[raw] if raw in NUMBERS else int(raw)

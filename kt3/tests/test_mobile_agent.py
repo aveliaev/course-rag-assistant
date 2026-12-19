@@ -60,6 +60,166 @@ class MobileAgentTests(MobileGatewayCase):
                 self.assertEqual(json.loads(history[-1]["content"])["status"], "answer")
         self.client.generate.assert_not_called()
 
+    def test_calendar_summary_and_repeated_read(self):
+        """Передаёт модели наличие полей, не раскрывает адрес встречи и не дублирует ответ."""
+        event = self.calendar.return_value[0][0]
+        event.update(teacher="Учебный Преподаватель", url="https://zoom.us/j/987654321")
+        query = call("get_schedule", query="ближайшая лекция")
+        self.script(query, query)
+        reply = self.ask("Где будет ближайшая лекция?")
+        result = json.loads(self.rounds[1][-1]["content"])
+        self.assertTrue(result["has_teacher"])
+        self.assertTrue(result["has_link"])
+        self.assertTrue(result["has_room"])
+        self.assertNotIn("room", result)
+        self.assertNotIn(event["teacher"], str(self.rounds))
+        self.assertNotIn(event["url"], str(self.rounds))
+        self.assertEqual(reply["tools"], ["get_schedule"])
+        self.assertEqual(reply["status"], "answer")
+
+    def test_field_keys_are_conversation_bound(self):
+        """Уточнения меняют прежнюю карточку только в том же чате."""
+        cert = call("prepare_certificate", query="f1")
+        self.script(cert)
+        first = self.ask("Закажи для архива три бумажных экземпляра справки.")
+        self.assertEqual(first["status"], "clarify")
+        self.assertEqual(first["draft"]["fields"]["copies"], "3")
+        self.assertEqual(first["draft"]["fields"]["purpose"], "для архива")
+        self.script(cert)
+        language = "Пожалуйста, на русском!"
+        self.assertNotIn("draft", self.ask(language, session_id=str(uuid4())))
+        self.script(cert)
+        done = self.ask(language)["draft"]
+        self.assertEqual(done["draft_id"], first["draft"]["draft_id"])
+        self.assertEqual(done["fields"]["language"], "ru")
+        self.assertEqual(done["fields"]["copies"], "3")
+        self.assertTrue(done["confirmation"])
+        badge = call("prepare_temporary_pass", query="f1")
+        self.script(badge)
+        missing = self.ask("Оставил карту дома, нужен временный пропуск на завтра.")
+        self.assertEqual(missing["draft"]["fields"]["reason"], "forgot")
+        self.script(badge)
+        ready = self.ask("Пусть будет в корпусе DEMO_B")["draft"]
+        self.assertEqual(ready["draft_id"], missing["draft"]["draft_id"])
+        self.assertEqual(ready["fields"]["building"], "DEMO_B")
+        self.assertTrue(ready["confirmation"])
+
+    def test_repeat_before_action_is_not_success(self):
+        """При зацикленном поиске пользователь должен видеть, что дело не записано."""
+        read = call("get_schedule", query="ближайшая лекция")
+        self.script(read, read)
+        reply = self.ask("Где ближайшая лекция? Напомни поесть за час до неё.")
+        self.assertEqual(reply["status"], "partial")
+        self.assertFalse(self.student()["deadlines"])
+
+    def test_follow_up_rechecks_calendar(self):
+        """Для того же события ссылка берётся из свежего календаря и не переносится между чатами."""
+        self.script(call("get_schedule", query="ближайшая лекция"))
+        self.ask("Где будет ближайшая лекция?")
+        calendar = deepcopy(self.calendar.return_value)
+        url = "https://zoom.us/j/987654322"
+        calendar[0][0]["url"] = url
+        self.calendar.return_value = calendar
+        read = call("get_schedule", query="Ссылка на встречу", lesson_ref="previous")
+        self.script(read)
+        self.assertNotIn("lessons", self.ask("А адрес?", session_id=str(uuid4())))
+        self.script(read)
+        reply = self.ask("А адрес для подключения есть?")
+        self.assertEqual(reply["lessons"][0]["url"], url)
+        self.assertNotIn(url, str(self.rounds))
+
+    def test_selected_requests_keep_separate_fields(self):
+        """Срок из второй части не должен попадать в цель документа."""
+        self.script(
+            call("create_deadline", query="d1"), call("prepare_certificate", query="f1")
+        )
+        reply = self.ask(
+            "Мне бы справку на английском в консульство, бумажную. Затем завтра в 15:10 напомни забрать перевод."
+        )
+        self.assertEqual(reply["draft"]["fields"]["purpose"], "в консульство")
+        self.assertEqual(reply["draft"]["fields"]["format"], "paper")
+        self.assertEqual(reply["deadlines"][0]["title"], "Забрать перевод")
+        self.assertEqual(reply["deadlines"][0]["due"][11:16], "15:10")
+
+    def test_shared_verb_and_incomplete_lists(self):
+        """Проверяет все элементы списка до исполнения выбранных моделью шагов."""
+        self.script(
+            call("create_deadline", query="d2"), call("create_deadline", query="d1")
+        )
+        text = (
+            "Создай две задачи: встреча завтра в 14:00, а поездка в четверг в полдень"
+        )
+        result = self.ask(text)
+        self.assertEqual(
+            [x["title"] for x in result["deadlines"]], ["Поездка", "Встреча"]
+        )
+        for unsafe in (
+            text.replace("две", "три"),
+            text + ", хотя отбой",
+            text.replace("завтра", ""),
+            f"Объясни «{text}»",
+        ):
+            self.script(call("create_deadline", query="d1"))
+            self.assertFalse(self.ask(unsafe)["tools"])
+        self.assertEqual(len(self.student()["deadlines"]), 2)
+
+    def test_model_can_request_missing_deadline_field(self):
+        """Запрос уточнения без записи оставляет задачу доступной для безопасного продолжения."""
+        self.script(call("ask_clarification"))
+        self.assertEqual(self.ask("Напомни подать аннотацию")["status"], "clarify")
+        self.script(call("create_deadline", query="resume", resume=True))
+        result = self.ask("Послезавтра в полдень.")
+        self.assertEqual(result["deadlines"][0]["due"][:16], "2026-12-16T12:00")
+        self.assertEqual(result["deadlines"][0]["title"], "Подать аннотацию")
+
+    def test_subject_resume_checks_reference(self):
+        """Не позволяет связать срок с другим предметом при уточнении после неоднозначного ответа."""
+        events = [
+            entry
+            for entry in self.calendar.return_value[0]
+            if entry["kind"] == "Экзамен"
+        ][:2]
+        events[0]["title"], events[1]["title"] = "Геометрия", "Механика"
+        self.calendar.return_value = (events, False)
+        for course in ("геометрии", "механике"):
+            self.script(call("create_deadline", query="d1"))
+            self.assertEqual(
+                self.ask("Напомни взять линейку за два часа до экзамена")["status"],
+                "clarify",
+            )
+            self.script(
+                call("get_schedule", query=f"Экзамен по {course}"),
+                call("create_deadline", query="resume", lesson_ref="s1", resume=True),
+            )
+            result = self.ask("По механике")
+            self.assertEqual("create_deadline" in result["tools"], course == "механике")
+        self.assertEqual(len(self.student()["deadlines"]), 1)
+        self.assertIn("Механика", self.student()["deadlines"][0]["title"])
+
+    def test_conditional_and_temporal_clauses(self):
+        """Отличает условие от срока, указанного перед глаголом."""
+        self.script(
+            call("get_breaks", query="сегодня с 15 до 16"), call("ask_clarification")
+        )
+        result = self.ask(
+            "Есть окно сегодня с 15 до 16? Если получится, добавь задачу купить кофе."
+        )
+        self.assertEqual(result["tools"], ["get_breaks"])
+        self.assertIn("Подтверди", result["text"])
+        self.assertFalse(self.student()["deadlines"])
+        self.script(
+            call("get_schedule", query="первая лекция сегодня"),
+            call("create_deadline", query="d1", lesson_ref="s1"),
+        )
+        result = self.ask(
+            "Найди первую лекцию сегодня, а через четверть часа после неё, напомни зайти в деканат"
+        )
+        end = datetime.fromisoformat(result["lessons"][0]["end"])
+        self.assertEqual(
+            datetime.fromisoformat(result["deadlines"][0]["due"]),
+            end + timedelta(minutes=15),
+        )
+
     def test_breaks_are_requested_by_model(self):
         """Один и тот же параметр даты возвращает окна по выбору функции get_breaks."""
         self.script(call("get_breaks", query="сегодня"))

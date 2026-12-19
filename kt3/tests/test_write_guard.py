@@ -2,7 +2,8 @@
 
 import unittest
 
-from fkn_assistant.applications.write_guard import allow_write
+from fkn_assistant.applications.write_guard import allow_write, deadline_requests
+from datetime import datetime
 
 TASK = "create_deadline"
 CERT = "prepare_certificate"
@@ -10,6 +11,24 @@ PASS = "prepare_temporary_pass"
 
 
 class WriteGuardTests(unittest.TestCase):
+    def test_time_prefix_and_separate_read(self):
+        """Срок остаётся у исходной задачи, команда чтения не становится её частью."""
+        now = datetime.fromisoformat("2026-03-04T08:00:00+03:00")
+        self.assertFalse(
+            deadline_requests(
+                "Создай задачи: концерт завтра; обед в субботу, отменяю обе", now
+            )
+        )
+        command = "В субботу в полдень, напомни сходить в музей"
+        self.assertEqual(
+            deadline_requests(command + " и покажи расписание", now), {"d1": command}
+        )
+        self.assertFalse(
+            deadline_requests(
+                "Добавь задачи: посылка в среду; покажи лекции на субботу", now
+            )
+        )
+
     def test_independent_actions(self):
         """Один вопрос не мешает последующим явным просьбам в том же сообщении."""
         deadline = "Напомни подготовиться за три дня до него"

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from fkn_assistant.applications.deadlines import (
     is_deadline_list,
     is_deadline_write,
+    is_temporal_phrase,
     needs_lesson,
     parse_deadline,
 )
@@ -22,9 +23,9 @@ MAX_STEPS = 8
 # и «на английском и для визы» должны остаться одной фразой.
 _START = (
     r"(?:покажи|какие?|какая|какой|где|что|как|когда|сколько|зачем|кто|"
-    r"есть\s+ли|можно\s+ли|нужн[аоы]|хочу|оформи|закажи|сделай|составь|"
+    r"есть\s+ли|можно\s+ли|нужн[аоы]|нужен|мне\s+бы|хочу|оформи|закажи|сделай|составь|"
     r"подготовь|забыл[аи]?|потерял[аи]?|дай|скажи|расскажи|напомни|"
-    r"добавь|запиши|запланируй|установи|поставь|создай|найди|проверь|"
+    r"добавь|запиши|запланируй|установи|поставь|создай|найди|проверь|закинь|кинь|внеси|впиши|занеси|"
     r"посмотри|скинь|пришли|выведи|покажите|напомните|добавьте|выясни|узнай|"
     r"временный\s+пропуск|справк[уа]\s+об\s+обучении|"
     r"(?:мои\s+)?дедлайны|расписание|перерывы|во\s+сколько)\b"
@@ -33,9 +34,13 @@ TRANSITION = (
     r"(?:и|а|затем|ещ[её]|потом|также|далее|после этого|в конце|"
     r"напоследок|наконец|сначала|следом|заодно|тогда)"
 )
+_TEMPORAL = (
+    r"(?:через|за|после|перед|до|завтра|сегодня|послезавтра|на|в|во|к)\b"
+    r"(?=[^.!?;\n]{0,80}\b(?:напомни|добавь|запиши|создай|поставь|закинь|внеси)(?:те)?\b)"
+)
 _BOUNDARY = re.compile(
-    rf"\s*(?:[;\n]+|(?<=[?!])\s+|(?<=\.)\s+(?=(?:{TRANSITION}\s+)*{_START})|"
-    rf"(?:,\s*|\s+)(?:{TRANSITION}\s+){{1,3}}(?={_START})|,\s*(?={_START}))\s*",
+    rf"\s*(?:[;\n]+|(?<=[?!])\s+|(?<=\.)\s+(?=(?:{TRANSITION}\s+)*(?:{_START}|{_TEMPORAL}))|"
+    rf"(?:,\s*|\s+)(?:{TRANSITION}\s+){{1,3}}(?={_START}|{_TEMPORAL})|,\s*(?={_START}))\s*",
     re.I,
 )
 _INSTRUCTION = re.compile(
@@ -78,12 +83,24 @@ class Step:
     lesson_ref: str | None = None
 
 
+def starts_request(text: str) -> bool:
+    """Отличает самостоятельную просьбу от названия пункта списка."""
+    return bool(
+        re.match(rf"^(?:{TRANSITION}\s+)*(?:{_START}|{_TEMPORAL})", text.strip(), re.I)
+    )
+
+
 def message_fragments(text: str) -> list[str]:
     """Выделяет непрерывные фрагменты сообщения без назначения инструментов."""
     masked = re.sub(r'«[^»]*»|"[^"]*"|“[^”]*”', lambda m: "x" * len(m[0]), text)
     start = 0
     parts = []
     for boundary in _BOUNDARY.finditer(masked):
+        # Не отрываем срок от глагола в конструкции «завтра в полдень, напомни …».
+        if boundary[0].strip() == "," and is_temporal_phrase(
+            masked[start : boundary.start()].strip()
+        ):
+            continue
         parts.append(text[start : boundary.start()].strip())
         start = boundary.end()
     parts.append(text[start:].strip())
@@ -92,7 +109,7 @@ def message_fragments(text: str) -> list[str]:
         if not part:
             continue
         part = re.sub(
-            rf"^(?:{TRANSITION}\s+)+(?={_START})",
+            rf"^(?:{TRANSITION}\s+)+(?={_START}|{_TEMPORAL})",
             "",
             part,
             flags=re.I,
