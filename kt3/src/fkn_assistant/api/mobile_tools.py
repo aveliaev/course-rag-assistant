@@ -16,6 +16,7 @@ from fkn_assistant.applications.deadlines import (
 from fkn_assistant.applications.schedule import (
     ScheduleUnavailable,
     generic_lesson_reference,
+    matches_calendar_request,
     summarize_lessons,
     query_schedule,
     standalone_event,
@@ -482,9 +483,21 @@ class MobileTools:
             if (
                 explicit
                 and not (
-                    ("get_schedule" in tools or step.lesson_ref == "previous")
-                    and len(agent.lessons) == 1
+                    len(agent.lessons) == 1
                     and generic_lesson_reference(step.text, current)
+                    and (
+                        step.lesson_ref == "previous"
+                        or matches_calendar_request(
+                            [
+                                p
+                                for p in agent.parts
+                                if p not in agent.requests.values()
+                            ],
+                            lesson,
+                            current,
+                            now,
+                        )
+                    )
                 )
                 and query_schedule(step.text, current, now, tool="get_schedule").lessons
                 != [lesson]

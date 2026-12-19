@@ -563,6 +563,35 @@ def standalone_event(text: str, lessons: list[dict]) -> bool:
     return len(_subject(q, False, lessons) or ()) == 1
 
 
+def matches_calendar_request(
+    requests: list[str], lesson: dict, lessons: list[dict], now: datetime
+) -> bool:
+    """Сверяет выбор модели с отдельно названным студентом событием в том же сообщении."""
+    if len(requests) != 1:
+        return False
+    question = requests[0]
+    # Сокращённая дата без месяца допустима только при одном таком дне в расписании.
+    short = re.search(
+        r"\b(\d{1,2})-го\b(?!\s+(?:занятия|семинара|экзамена|урока))", question, re.I
+    )
+    if short:
+        days = {
+            datetime.fromisoformat(item["start"]).astimezone(MOSCOW).date()
+            for item in lessons
+        }
+        matching = [d for d in days if d.day == int(short[1]) and d >= now.date()]
+        if len(matching) != 1:
+            return False
+        question = (
+            question[: short.start()]
+            + matching[0].isoformat()
+            + question[short.end() :]
+        )
+    return query_schedule(question, lessons, now, tool="get_schedule").lessons == [
+        lesson
+    ]
+
+
 def generic_lesson_reference(text: str, lessons: list[dict]) -> bool:
     """Разрешает ссылку на выбранную пару только без новых условий поиска."""
     q = _normalize(text)
@@ -860,8 +889,16 @@ def query_schedule(
         return ScheduleResult(
             "В расписании нет подходящего занятия с таким номером.", []
         )
-    single_link = link and not re.search(
-        r"\b(?:ссылки|ссылок|линки|линков|все|какие|кажд\w*|сколько)\b", fields or q
+    single_link = (
+        link
+        and not (
+            referenced
+            and len(lessons) > 1
+            and re.search(r"\b(?:из них|среди них|из этих)\b", fields or q)
+        )
+        and not re.search(
+            r"\b(?:ссылки|ссылок|линки|линков|все|какие|кажд\w*|сколько)\b", fields or q
+        )
     )
     if single_link and not (first or last or position):
         selected = [

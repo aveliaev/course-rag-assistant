@@ -803,3 +803,56 @@ class MobileAgentTests(MobileGatewayCase):
         )
         self.assertEqual(result["deadlines"][0]["title"], "Встретить курьера")
         self.assertEqual(result["tools"], ["create_deadline", "search_documents"])
+
+    def test_calendar_request_overrides_prior_task(self):
+        """Срок новой встречи не зависит от того, что студент делал в предыдущем ходе."""
+        for ref in ({"lesson_ref": "s1"}, {}):
+            session = str(uuid4())
+            self.script(call("create_deadline", query="d1"))
+            self.ask("Напомни вернуть весы 30 декабря в 18:25", session_id=session)
+            self.script(
+                call("get_schedule", query="первая лекция"),
+                call("create_deadline", query="d1", **ref),
+            )
+            result = self.ask(
+                "Когда первая лекция? Напомни взять карандаш за час до неё",
+                session_id=session,
+            )
+            start = datetime.fromisoformat(result["lessons"][0]["start"])
+            self.assertEqual(
+                datetime.fromisoformat(result["deadlines"][0]["due"]),
+                start - timedelta(hours=1),
+            )
+
+    def test_absent_lesson_cannot_inherit_old_task(self):
+        """Отсутствующее занятие нельзя заменить существующей задачей с другой датой."""
+        self.script(call("create_deadline", query="d1"))
+        self.ask("Поставь напоминание передать документы в пятницу в 17:30")
+        self.script(
+            call("get_schedule", query="экзамен по акустике"),
+            call("create_deadline", query="d1"),
+        )
+        result = self.ask(
+            "Когда экзамен по акустике? Напомни повторить материал за час до него"
+        )
+        self.assertNotIn("create_deadline", result["tools"])
+        self.assertEqual(len(self.student()["deadlines"]), 1)
+
+    def test_model_cannot_supply_a_missing_subject(self):
+        """Общую ссылку на пару разрешает только однозначный пользовательский контекст."""
+        self.script(
+            call("get_schedule", query="первая лекция"),
+            call("create_deadline", query="d1", lesson_ref="s1"),
+        )
+        result = self.ask("Напомни собрать рюкзак за полчаса до пары")
+        self.assertNotIn("create_deadline", result["tools"])
+        self.assertFalse(self.student()["deadlines"])
+
+    def test_different_task_needs_an_explicit_anchor(self):
+        """Не переносит напоминание на последний дедлайн по другому предмету."""
+        self.script(call("create_deadline", query="d1"))
+        self.ask("Поставь задачу подготовить доклад по геологии в субботу в полдень")
+        self.script(call("create_deadline", query="d1"))
+        answer = self.ask("Напомни загрузить решение за час до дедлайна по геометрии")
+        self.assertNotIn("create_deadline", answer["tools"])
+        self.assertEqual(len(self.student()["deadlines"]), 1)

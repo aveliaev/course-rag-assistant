@@ -546,6 +546,20 @@ def parse_deadline(
             if day_context:
                 due = datetime.combine(day_context, time(23, 59), MSK)
         elif task is not None and refers_to_task(text):
+            # Названная вручную задача не обязательно та, которую только что показали.
+            # Без явного выбора из списка нельзя использовать срок другой задачи.
+            if (
+                event
+                and event["target"].lower() in ("дедлайна", "срока")
+                and re.search(
+                    r"\b(?:дедлайна|срока)\s+(?!напомни|поставь|создай|добавь)\w",
+                    text,
+                    re.I,
+                )
+            ):
+                return DeadlineSpec(
+                    title, None, "Уточни, какой дедлайн имеешь в виду.", "task"
+                )
             if lesson or day:
                 return invalid
             due = _relative_time(task, event, offset, task=True)
