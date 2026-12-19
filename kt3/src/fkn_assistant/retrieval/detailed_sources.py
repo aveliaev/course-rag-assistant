@@ -18,13 +18,31 @@ def _numbers(text):
     return set(re.findall(r"(?<![\w.])\d+(?:[.,]\d+)?(?!\w)", body))
 
 
+def _verified_heading(hit):
+    """Скрывает унаследованный номер DOCX, если его нет в самом окне текста."""
+    clause = hit.get("clause_id", "")
+    if not hit.get("path", "").lower().endswith(".docx") or not re.fullmatch(
+        r"\d+(?:\.\d+)*[.)]", clause
+    ):
+        return hit
+    text = hit["text"].lstrip()
+    if not re.match(re.escape(clause) + r"\s", text) or re.search(
+        r"\s\d+(?:\.\d+)+[.)](?=[^\d]|$)", text
+    ):
+        return hit | {"clause_id": ""}
+    return hit
+
+
 def detailed_evidence(query, hits):
     """Поднимает в выдаче фрагменты с условиями, числовыми значениями и перечнями.
 
     Переупорядочивает только уже допустимые выдержки. Первый результат, оценки
     уверенности и порядок фрагментов программы дисциплины остаются исходными.
     """
-    if len(hits) < 2 or any(h["doc_kind"] == "syllabus" for h in hits):
+    if any(h["doc_kind"] == "syllabus" for h in hits):
+        return hits
+    hits = [_verified_heading(hit) for hit in hits]
+    if len(hits) < 2:
         return hits
     focus = stems(query + " " + expand(query))
     numbers = _numbers(query)

@@ -54,6 +54,22 @@ class DetailedEvidenceTests(unittest.TestCase):
         course = [h | {"doc_kind": "syllabus"} for h in self.general]
         self.assertEqual(detailed_evidence(self.question, course), course)
 
+    def test_inherited_word_list_number_is_not_a_citation(self):
+        """Номер предыдущего пункта не должен попадать ни в запрос модели, ни в карточку."""
+        self.details["clause_id"] = "8.9."
+        answer, trace, client = self.turn(detailed=True)
+        self.assertEqual(answer["citations"][0]["clause_id"], "")
+        self.assertEqual(
+            answer["citations"][0]["citation_id"], self.details["citation_id"]
+        )
+        self.assertEqual(trace["context"][1]["text"], self.details["text"])
+        self.assertNotIn("8.9.", client.generate.call_args.args[0][1]["content"])
+        self.assertEqual(self.details["clause_id"], "8.9.")
+        anchor = self.details | {"text": "8.9. Проверяйте срок действия билета."}
+        self.assertEqual(detailed_evidence(self.question, [anchor]), [anchor])
+        mixed = anchor | {"text": anchor["text"] + " 8.10.При себе иметь паспорт."}
+        self.assertEqual(detailed_evidence(self.question, [mixed])[0]["clause_id"], "")
+
     def turn(self, *, citation="S2", detailed=False, threshold=0.5):
         """Проверяет одиночный ход Final с локальными дублёрами модели и поиска."""
         search = Mock()
