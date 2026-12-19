@@ -141,6 +141,47 @@ class GigaFunctionTests(unittest.TestCase):
         self.assertEqual(error.exception.details["code"], 429)
         self.assertEqual(self.client.post.call_count, 2)
 
+    def test_timeout_retries_only_the_decision_with_remaining_time(self):
+        """Вторая попытка получает тот же контекст без повторения уже выполненных шагов."""
+        self.client.post.side_effect = [
+            self.token,
+            ApiError("tools", "TimeoutError"),
+            response("function_call", CALL),
+        ]
+        clock = Mock(side_effect=[0, 0, 0, 6, 7])
+        result = self.client.choose_tool(
+            MESSAGES, FUNCTIONS, Deadline(10, clock=clock), timeout=6
+        )
+        self.assertEqual(result, CALL)
+        auth, first, retry = self.client.post.call_args_list
+        self.assertEqual(auth.args[0], "oauth")
+        self.assertEqual(first.args[:-1], retry.args[:-1])
+        self.assertEqual((first.args[-1], retry.args[-1]), (6, 4))
+
+    def test_timeout_retry_is_bounded(self):
+        """Лимит времени и два таймаута любой длительности останавливают запрос."""
+        for ticks, count, code in (
+            ([0, 0, 0, 10], 2, "deadline_exceeded"),
+            ([0, 0, 0, 4], 3, "TimeoutError"),
+        ):
+            with self.subTest(ticks=ticks):
+                self.client.expires = 0
+                self.client.post.reset_mock()
+                self.client.post.side_effect = [
+                    self.token,
+                    ApiError("tools", "TimeoutError"),
+                    ApiError("tools", "TimeoutError"),
+                ]
+                with self.assertRaises(ApiError) as err:
+                    self.client.choose_tool(
+                        MESSAGES,
+                        FUNCTIONS,
+                        Deadline(10, clock=Mock(side_effect=ticks)),
+                        timeout=5,
+                    )
+                self.assertEqual(err.exception.details["code"], code)
+                self.assertEqual(self.client.post.call_count, count)
+
     def test_late_call_discarded(self):
         """Не передаёт исполнителю действие, полученное после истечения общего бюджета."""
         clock = Mock(side_effect=[0, 0, 0, 16])

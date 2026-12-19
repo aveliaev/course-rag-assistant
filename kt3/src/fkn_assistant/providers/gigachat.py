@@ -75,6 +75,9 @@ class GigaChat:
                 return json.load(response), response.headers.get("X-Request-ID")
         except urllib.error.HTTPError as exc:
             raise ApiError(stage, exc.code, exc.headers.get("X-Request-ID")) from None
+        except urllib.error.URLError as exc:
+            reason = exc.reason if isinstance(exc.reason, TimeoutError) else exc
+            raise ApiError(stage, type(reason).__name__) from None
         except (OSError, ValueError, ssl.SSLError) as exc:
             raise ApiError(stage, type(exc).__name__) from None
 
@@ -158,14 +161,23 @@ class GigaChat:
             "function_call": "auto",
             "max_tokens": 1024,
         }
-        response, request_id = self.post(
-            "tools",
-            CHAT,
-            json.dumps(payload, ensure_ascii=False).encode(),
-            "Bearer " + self.access_token,
-            "application/json",
-            deadline.remaining("tools", timeout),
-        )
+        data = json.dumps(payload, ensure_ascii=False).encode()
+        # Повторяется только запрос решения к модели, до исполнения инструмента.
+        # На обе попытки распространяется исходный бюджет всего хода.
+        for attempt in range(2):
+            try:
+                response, request_id = self.post(
+                    "tools",
+                    CHAT,
+                    data,
+                    "Bearer " + self.access_token,
+                    "application/json",
+                    deadline.remaining("tools", timeout),
+                )
+                break
+            except ApiError as exc:
+                if attempt or exc.details["code"] != "TimeoutError":
+                    raise
         deadline.remaining("tools", timeout)
         try:
             (choice,) = response["choices"]
