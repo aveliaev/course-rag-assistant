@@ -218,8 +218,8 @@ def report(folder, out, holdout=None, partial=False):
         ]
         table["paired"] = {
             k: dict(
-                gains=sum(a[k] == False and b[k] == True for a, b in pairs),
-                losses=sum(a[k] == True and b[k] == False for a, b in pairs),
+                gains=sum(a[k] is False and b[k] is True for a, b in pairs),
+                losses=sum(a[k] is True and b[k] is False for a, b in pairs),
             )
             for k in ("valid", "hit5", "hit20", "cited")
         }
