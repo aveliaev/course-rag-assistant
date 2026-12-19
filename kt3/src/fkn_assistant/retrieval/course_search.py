@@ -14,6 +14,9 @@ from fkn_assistant.retrieval.search import Search, eq
 
 class CourseSearch(Search):
     def retrieve(self, question, profile, period, deadline=None):
+        """Расширяет запрос, ранжирует кандидатов и ищет раздел аттестации внутри подходящей
+        программы.
+        """
         linked = self.linked_syllabus(question)
         course = is_course(question) or bool(linked)
         filters = self.filters(

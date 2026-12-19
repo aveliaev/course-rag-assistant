@@ -9,6 +9,9 @@ from fkn_assistant.retrieval.ranking import expand, is_course, stems, title_term
 
 
 def select_evidence(query, period, linked, hits, en):
+    """Отбирает применимые фрагменты и возвращает готовое уточнение, если выбирать версию курса
+    рано.
+    """
     if linked:
         decision = decide(query, period, linked, hits, en)
         return [h for h in hits if h["doc_id"] == linked[0]], decision

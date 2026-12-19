@@ -51,12 +51,14 @@ OPERATIONS = {
 
 class Gateway:
     def __init__(self, sandbox, profiles, clock=None):
+        """Подключает формы, учебный офис и серверные часы к набору разрешённых профилей."""
         self.sandbox = sandbox
         self.office = StaffOffice(sandbox)
         self.profiles = profiles
         self.clock = clock or (lambda: datetime.now(ZoneInfo("Europe/Moscow")))
 
     def post(self, path, body):
+        """Проверяет маршрут и владельца, затем передаёт событие форме или учебному офису."""
         model = OPERATIONS.get(path)
         if model is None:
             return 404, {"code": "unknown_operation"}
@@ -91,6 +93,7 @@ class Gateway:
 
 
 def main():
+    """Запускает локальное API заявок для синтетических профилей КТ2."""
     parser = argparse.ArgumentParser(
         description="Локальный HTTP-шлюз форм и учебного офиса"
     )

@@ -10,17 +10,21 @@ MAX_BODY = 16_384
 
 
 def handler_for(gateway, token):
+    """Создаёт класс обработчика для заданного шлюза и локального bearer-токена."""
     expected = ("Bearer " + token).encode()
 
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
+            """Ограничивает время ожидания данных от клиента на открытом соединении."""
             self.request.settimeout(3)
             super().setup()
 
         def log_message(self, *_):
+            """Отключает стандартный журнал HTTP-запросов с пользовательскими данными."""
             pass
 
         def send_json(self, status, value):
+            """Отправляет UTF-8 JSON с явной длиной и запретом кэширования ответа."""
             body = json.dumps(value, ensure_ascii=False).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -30,6 +34,9 @@ def handler_for(gateway, token):
             self.wfile.write(body)
 
         def do_POST(self):
+            """Проверяет токен, размер и тип тела перед вызовом шлюза. Сбои базы и тайм-ауты
+            возвращает как HTTP 503.
+            """
             auth = self.headers.get("Authorization", "").encode()
             if not hmac.compare_digest(auth, expected):
                 self.send_json(401, {"code": "unauthorized"})

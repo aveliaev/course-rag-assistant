@@ -37,10 +37,12 @@ class Exhausted(Exception):
 
 class Steps:
     def __init__(self, limit):
+        """Создаёт пустой журнал с максимальным числом шагов на один ход."""
         self.limit = limit
         self.log = []
 
     def take(self, name):
+        """Регистрирует шаг или вызывает Exhausted до выполнения операции сверх лимита."""
         if len(self.log) >= self.limit:
             raise Exhausted
         self.log.append(name)
@@ -58,6 +60,11 @@ class Rag:
         rewrite_query=False,
         final=False,
     ):
+        """Связывает поиск и модель с режимом ответа и хранилищем заявок.
+
+        Справочный режим исключает операции с заявками. Переформулировка допустима только в
+        этом режиме.
+        """
         if rewrite_query and not reference_only:
             raise ValueError("Query rewriting requires reference mode")
         self.search = search
@@ -71,6 +78,15 @@ class Rag:
     def turn(
         self, space, session, profile, text, now, button=None, limit=None, fail=None
     ):
+        """Обрабатывает вопрос или нажатие и возвращает пару из ответа и внутренней трассировки.
+
+        История и заявки изолированы по пространству, сессии и владельцу. Время now
+        передаётся в ISO 8601 с часовым поясом. Событие button приходит только из проверенной
+        карточки.
+
+        Трассировка содержит внутренний контекст. Клиенту передают только разрешённые поля
+        ответа.
+        """
         start = time.monotonic()
         deadline = Deadline(15)
         default_limit = 6
@@ -326,6 +342,11 @@ class Rag:
 
     def generate(self, text, profile, now, history, hits, steps, trace, deadline):
         # Count separate bounded pieces with the provider tokenizer; reserve chat framing overhead.
+        """Подбирает историю и источники под лимит токенов и проверяет ссылки из ответа модели.
+
+        В Final при неподтверждённых ссылках возвращает отказ. Внутренние данные проверки
+        записывает в trace.
+        """
         base = json.dumps(
             {
                 "question": text,

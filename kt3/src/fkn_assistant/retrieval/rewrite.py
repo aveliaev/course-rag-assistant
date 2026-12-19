@@ -31,6 +31,9 @@ RECIPIENT = re.compile(
 
 
 def recipient_roles(text):
+    """Возвращает отсортированные роли получателей, чтобы не потерять адресата при
+    переформулировке.
+    """
     roles = []
     for negated, name in RECIPIENT.findall(text.casefold()):
         if name.startswith(("виз", "visa")):
@@ -42,6 +45,9 @@ def recipient_roles(text):
 
 
 def rewrite(client, original, deadline, trace):
+    """Выполняет одну ограниченную попытку переформулировки и проверяет сохранность важных
+    деталей.
+    """
     start = time.monotonic()
     trace.update(original=original, search_query=original, calls=0, fallback=None)
     try:

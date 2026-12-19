@@ -17,6 +17,7 @@ COURSE = re.compile(
 
 
 def period_for(text, followup=False):
+    """Распознаёт последовательные учебные годы и нормализует их в формат ГГГГ/ГГГГ."""
     match = PERIOD.search(text)
     if not followup and not re.search(
         r"изучал|изучала|проходил|проходила|повторно изучаю|я учусь|я изучаю|мой период|период изучения|took|studied|studying|enrolled in",
@@ -30,11 +31,13 @@ def period_for(text, followup=False):
 
 
 def eq(key, value):
+    """Создаёт условие точного совпадения поля полезной нагрузки Qdrant."""
     return qm.FieldCondition(key=key, match=qm.MatchValue(value=value))
 
 
 class Search:
     def __init__(self, repo):
+        """Сверяет размер коллекции с манифестом и загружает справочники программ и ссылок."""
         self.index = json.loads(MANIFEST.read_text())
         self.encoder = Encoder()
         self.client = QdrantClient(url=URL, timeout=3)
@@ -54,6 +57,7 @@ class Search:
             }
 
     def linked_syllabus(self, text):
+        """Возвращает документ и учебный год при однозначном совпадении ссылки с реестром."""
         links = re.findall(r"https?://[^\s<>]+", text)
         resolved = {
             self.syllabus_urls[url.rstrip("/.,;)")]
@@ -63,6 +67,10 @@ class Search:
         return next(iter(resolved)) if len(resolved) == 1 else None
 
     def filters(self, question, profile, period, *, discovery=False):
+        """Ограничивает кандидатов по профилю, периоду обучения и применимости документа.
+
+        Режим discovery допускает поиск программ без года только для последующего уточнения.
+        """
         programs = [
             r["program_id"]
             for r in self.programs
@@ -122,6 +130,7 @@ class Search:
         )
 
     def retrieve(self, question, profile, period, deadline=None):
+        """Выполняет поиск по вопросу с фильтрами профиля и периода."""
         condition = self.filters(question, profile, period)
         return self._rank(question, condition, deadline)
 
@@ -131,6 +140,7 @@ class Search:
         return self._rank(question, condition, None, diagnostics)
 
     def _rank(self, question, condition, deadline, diagnostics=None):
+        """Объединяет плотную и разреженную выдачу в Qdrant и возвращает фрагменты с оценками."""
         dense = self.encoder.encode(["query: " + question])[0].tolist()
         both = [
             qm.Prefetch(using="dense", query=dense, limit=20, filter=condition),

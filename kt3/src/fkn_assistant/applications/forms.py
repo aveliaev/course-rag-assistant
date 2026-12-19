@@ -49,6 +49,7 @@ LABELS = {
 
 
 def rule_reference(route, field):
+    """Возвращает ссылку на пункт учебных правил для поля конкретной формы."""
     clause_id = f"{route}.{field}"
     return {
         "source_kind": "synthetic",
@@ -62,11 +63,13 @@ def rule_reference(route, field):
 
 
 def with_rules(answer, fields):
+    """Добавляет ссылки на правила для уточнения или подтверждения и возвращает тот же ответ."""
     answer["citations"] = [rule_reference(answer["route"], field) for field in fields]
     return answer
 
 
 def route_for(text):
+    """Распознаёт запрос справки или пропуска, исключая упоминания пропуска занятий."""
     if re.search(
         r"пропуск(?![а-я]*\s+(?:занят|экзам))|temporary pass|(?:forgot|lost) my pass",
         text,
@@ -84,10 +87,12 @@ def route_for(text):
 
 
 def english(text):
+    """Выбирает английские подсказки для текста без русских букв."""
     return not bool(re.search("[а-яё]", text, re.I))
 
 
 def extract(route, text, now):
+    """Извлекает только распознанные поля выбранной формы и вычисляет относительные даты от now."""
     s = text.lower()
     values = {}
     if route == "temp_pass":
@@ -142,6 +147,7 @@ def extract(route, text, now):
 
 class Sandbox:
     def __init__(self):
+        """Открывает соединение с PostgreSQL и создаёт отсутствующие таблицы учебной среды."""
         self.db = psycopg.connect(
             DSN, autocommit=True, connect_timeout=3, options="-c statement_timeout=2500"
         )
@@ -157,6 +163,9 @@ class Sandbox:
             seq bigserial primary key, space text, session text, owner text, at timestamptz, question text, answer text)""")
 
     def execute(self, stage, deadline, sql, params):
+        """Устанавливает лимит времени для запроса с учётом остатка бюджета этапа и выполняет
+        SQL.
+        """
         timeout_ms = 2500
         if deadline is not None:
             timeout_ms = max(1, int(deadline.remaining(stage, 2.5) * 1000))
@@ -168,6 +177,7 @@ class Sandbox:
         return self.db.execute(sql, params)
 
     def evidence(self, key):
+        """Собирает журнал событий и статусы заявок, относящиеся к указанной сессии владельца."""
         events = self.execute(
             "evidence",
             None,
@@ -192,6 +202,7 @@ class Sandbox:
         }
 
     def remember(self, key, now, question, answer, deadline=None):
+        """Сохраняет вопрос и ответ в истории сессии и очищает просроченные записи пространства."""
         self.execute(
             "history",
             deadline,
@@ -206,6 +217,7 @@ class Sandbox:
         )
 
     def history(self, key, now, deadline=None):
+        """Возвращает до пяти последних пар вопрос–ответ за 30 дней в хронологическом порядке."""
         rows = self.execute(
             "history",
             deadline,
@@ -216,6 +228,7 @@ class Sandbox:
         return list(reversed(rows))
 
     def event(self, key, event, revision, now, deadline=None):
+        """Добавляет в журнал хода событие с версией карточки и временем действия."""
         self.execute(
             "forms",
             deadline,
@@ -225,6 +238,7 @@ class Sandbox:
 
     @contextmanager
     def action_transaction(self, deadline):
+        """Объединяет операции с заявкой в транзакцию с общим бюджетом времени."""
         if deadline is not None:
             deadline.remaining("forms", 2.5)
         with self.db.transaction():
@@ -244,6 +258,11 @@ class Sandbox:
         deadline=None,
         interpretation=None,
     ):
+        """Обрабатывает событие кнопки или дополняет черновик значениями из реплики и профиля.
+
+        Если запрос не относится к форме, возвращает None для продолжения поиска по
+        документам. Полный черновик ожидает отдельного подтверждения владельца.
+        """
         owner = str(profile["id"])
         if key[2] != owner or not profile.get("is_synthetic"):
             raise ValueError("untrusted_identity")
@@ -400,6 +419,11 @@ class Sandbox:
             )
 
     def button(self, key, row, now, button, fail_submit, deadline):
+        """Применяет действие к заблокированной строке заявки с совпадающей версией.
+
+        При подтверждении проверяет токен и срок. Повтор принятого действия возвращает тот же
+        номер заявки.
+        """
         if (
             not row
             or str(row[0]) != button.get("draft_id")

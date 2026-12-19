@@ -18,12 +18,14 @@ class RagAnswer(BaseModel):
     @field_validator("citations")
     @classmethod
     def unique_citations(cls, values: list[str]) -> list[str]:
+        """Отклоняет повторяющиеся метки до сопоставления ссылок с контекстом."""
         if len(set(values)) != len(values):
             raise ValueError("Повторяющиеся метки источников")
         return values
 
     @classmethod
     def from_response(cls, text: str) -> "RagAnswer":
+        """Удаляет внешнюю Markdown-ограду и валидирует JSON по строгой схеме ответа."""
         return cls.model_validate_json(
             re.sub(r"^\s*`{3}(?:json)?\s*|\s*`{3}\s*$", "", text)
         )

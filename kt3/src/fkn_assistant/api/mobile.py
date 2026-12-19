@@ -32,6 +32,7 @@ class Turn(BaseModel):
 
     @model_validator(mode="after")
     def check_action(self):
+        """Требует ровно одно действие. Для подтверждения дополнительно нужен токен карточки."""
         if bool(self.question) == bool(self.button):
             raise ValueError("Supply either a question or a button")
         if (
@@ -44,6 +45,7 @@ class Turn(BaseModel):
 
 
 def source_link(value):
+    """Возвращает только HTTPS-адрес ВШЭ без имени пользователя и нестандартного порта."""
     if not isinstance(value, str):
         return None
     try:
@@ -64,6 +66,11 @@ def source_link(value):
 def mobile_reply(answer, trace):
     # Return only citations selected and checked by Rag.generate. Keep the trace
     # (including the prompt, file paths and discarded passages) on the server.
+    """Готовит публичный ответ iOS без внутренней трассировки и путей к файлам.
+
+    Передаёт клиенту поля активной заявки и версию карточки, необходимые для следующего
+    нажатия.
+    """
     titles = {hit["citation_id"]: hit["title"] for hit in trace["context"]}
     sources = []
     for ref in answer["citations"]:
@@ -95,12 +102,17 @@ def mobile_reply(answer, trace):
 
 class MobileGateway:
     def __init__(self, rag, profile):
+        """Закрепляет за локальным шлюзом один проверенный синтетический профиль."""
         if not profile.get("is_synthetic"):
             raise ValueError("Expected a synthetic profile")
         self.rag = rag
         self.profile = profile
 
     def post(self, path, body):
+        """Проверяет запрос чата и вызывает Rag.turn от имени серверного профиля.
+
+        Возвращает код HTTP и данные ответа. Время хода задаёт сервер по московскому времени.
+        """
         if path != "/api/chat":
             return 404, {"code": "unknown_operation"}
         try:
@@ -120,6 +132,9 @@ class MobileGateway:
 
 
 def main():
+    """Подключает GigaChat, Qdrant и учебную базу и запускает последовательную обработку на
+    loopback.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18084)
     parser.add_argument("--student", default="demo-student-001")

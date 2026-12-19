@@ -17,6 +17,7 @@ CHOICE = re.compile(r"углубл|базов|обычн|основн|пилот
 
 
 def resolve(text, history):
+    """Дополняет предыдущий вопрос коротким уточнением пользователя при продолжении темы курса."""
     if not history or len(text) > 180:
         return text
     question, answer = history[-1]
@@ -32,6 +33,7 @@ def resolve(text, history):
 
 
 def decide(question, period, linked, hits, en):
+    """Определяет, нужно ли уточнить учебный год или поток до ответа по программе дисциплины."""
     if not SIGNAL.search(question) and not linked:
         return None
     courses = [h for h in hits if h["doc_kind"] == "syllabus"]
@@ -102,6 +104,7 @@ def decide(question, period, linked, hits, en):
 
 
 def suitable(question, hits):
+    """Отбирает кандидатов программы дисциплины с учётом указанного потока."""
     if not TRACK.search(question):
         return hits
     name = (

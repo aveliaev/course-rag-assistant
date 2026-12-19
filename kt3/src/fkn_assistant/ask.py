@@ -13,6 +13,7 @@ from fkn_assistant.snapshot import snapshot
 
 
 def main():
+    """Выполняет один ход Final с выбранным профилем и печатает ответ, шаги и время обработки."""
     parser = argparse.ArgumentParser(
         description="Вопрос к B0 или действие с карточкой песочницы."
     )

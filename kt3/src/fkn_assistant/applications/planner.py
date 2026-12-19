@@ -35,6 +35,9 @@ class Interpretation:
 
 
 def interpret(client, text, now, deadline, trace):
+    """Запрашивает маршрут и цитаты полей у модели и извлекает значения только из текста
+    пользователя.
+    """
     user = json.dumps({"message": text}, ensure_ascii=False)
     try:
         sizes = client.count_tokens(MODEL, [PROMPT, user], deadline)

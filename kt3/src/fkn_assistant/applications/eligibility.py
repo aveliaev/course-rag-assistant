@@ -11,4 +11,5 @@ THIRD_PARTY = re.compile(
 
 
 def can_apply(profile, text):
+    """Проверяет активный статус студента и исключает явные просьбы оформить заявку за другого."""
     return profile.get("status") == "studying" and not THIRD_PARTY.search(text)

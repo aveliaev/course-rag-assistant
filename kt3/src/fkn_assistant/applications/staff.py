@@ -7,11 +7,13 @@ from datetime import timedelta
 
 
 def token_hash(secret):
+    """Преобразует секрет подтверждения в отпечаток для хранения в базе."""
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
 class StaffOffice:
     def __init__(self, sandbox):
+        """Подключает таблицы обращений к существующему соединению учебного сервиса."""
         self.db = sandbox.db
         self.db.execute("""
             create table if not exists kt3_staff_cards (
@@ -29,12 +31,14 @@ class StaffOffice:
         )
 
     def lock_owner(self, owner):
+        """Сериализует операции владельца в текущей транзакции перед проверкой лимитов."""
         self.db.execute(
             "select pg_advisory_xact_lock(hashtextextended(%s,0))",
             ("staff|" + owner,),
         )
 
     def preview(self, owner, request_id, topic, summary, now):
+        """Создаёт карточку обращения для проверки владельцем без помещения в очередь."""
         card, secret = uuid.uuid4(), secrets.token_urlsafe(24)
         expires = now + timedelta(minutes=15)
         with self.db.transaction():
@@ -66,6 +70,9 @@ class StaffOffice:
         }
 
     def confirm(self, owner, card, secret, now):
+        """Проверяет владельца, срок и недельный лимит и однократно ставит обращение в учебную
+        очередь.
+        """
         with self.db.transaction():
             self.lock_owner(owner)
             found = self.db.execute(

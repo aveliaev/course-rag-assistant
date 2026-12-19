@@ -32,11 +32,13 @@ OPTIONS: GenerationOptions = {
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """Запрещает повторную отправку авторизованного запроса на адрес перенаправления."""
         return None
 
 
 class GigaChat:
     def __init__(self, env_file, ca_file):
+        """Загружает ключ из окружения или файла и настраивает проверку сертификатов сервиса."""
         key = os.environ.get("GIGACHAT_CREDENTIALS")
         if not key and env_file.is_file():
             for line in env_file.read_text().splitlines():
@@ -58,6 +60,9 @@ class GigaChat:
         self.expires = 0
 
     def post(self, stage, url, data, authorization, content_type, timeout):
+        """Отправляет запрос провайдеру и возвращает JSON и идентификатор без раскрытия тела
+        ошибки.
+        """
         headers = {
             "Authorization": authorization,
             "Content-Type": content_type,
@@ -74,6 +79,7 @@ class GigaChat:
             raise ApiError(stage, type(exc).__name__) from None
 
     def authenticate(self, deadline: Deadline) -> None:
+        """Обновляет истекающий OAuth-токен и лениво создаёт клиент с общим бюджетом времени."""
         if time.time() + 60 < self.expires:
             return
         data = urllib.parse.urlencode({"scope": "GIGACHAT_API_PERS"}).encode()
@@ -103,11 +109,13 @@ class GigaChat:
             )
 
     def close(self) -> None:
+        """Освобождает HTTP-соединения клиента GigaChat."""
         self.http.close()
 
     def count_tokens(
         self, model: str, pieces: list[str], deadline: Deadline
     ) -> list[int]:
+        """Запрашивает размеры фрагментов у токенизатора GigaChat и проверяет структуру ответа."""
         self.authenticate(deadline)
         response, request_id = self.post(
             "tokens",
@@ -136,6 +144,7 @@ class GigaChat:
         *,
         timeout: float,
     ) -> Completion:
+        """Выполняет один запрос генерации и преобразует ответ провайдера в Completion."""
         self.authenticate(deadline)
         try:
             response = self.sdk.chat.completions.with_raw_response.create(

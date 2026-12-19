@@ -30,11 +30,13 @@ ALIASES = {
 
 
 def expand(text):
+    """Возвращает поисковые синонимы для терминов и сокращений из вопроса."""
     words = re.findall(r"\w+", text.lower())
     return " ".join(dict.fromkeys(ALIASES[w] for w in words if w in ALIASES))
 
 
 def stems(text):
+    """Выделяет нормализованные основы значимых слов для сопоставления с документами."""
     return {
         w[:5]
         for w in re.findall(r"[а-яa-z0-9+#]+", text.lower().replace("ё", "е"))
@@ -62,20 +64,24 @@ def stems(text):
 
 
 def is_course(text):
+    """Выявляет вопросы о содержании дисциплины и расчёте её оценки."""
     return bool(
         (SIGNAL.search(text) or ACADEMIC.search(text)) and not GENERAL.search(text)
     )
 
 
 def title_terms(hit):
+    """Извлекает признаки названия дисциплины для сравнения с запросом."""
     return stems(hit["title"].split("«")[-1].split("»")[0])
 
 
 def rerank(query, hits):
+    """Уточняет порядок фрагментов по лексическим признакам запроса и документа."""
     focus = stems(query + " " + expand(query))
     course = is_course(query)
 
     def score(hit):
+        """Вычисляет приоритет кандидата с учётом совпадений заголовка и названия раздела."""
         title = title_terms(hit)
         overlap = len(title & focus)
         clause = len(stems(hit["clause_id"]) & focus)
