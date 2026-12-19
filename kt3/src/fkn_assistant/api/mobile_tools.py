@@ -9,7 +9,11 @@ from datetime import datetime, timedelta
 import psycopg
 
 from fkn_assistant.applications.deadlines import named_lesson, parse_deadline
-from fkn_assistant.applications.schedule import ScheduleUnavailable, query_schedule
+from fkn_assistant.applications.schedule import (
+    ScheduleUnavailable,
+    query_schedule,
+    standalone_event,
+)
 from fkn_assistant.applications.tool_agent import InvalidCall, ToolAgent
 from fkn_assistant.model_client import ApiError
 from fkn_assistant.applications.tool_plan import (
@@ -18,6 +22,7 @@ from fkn_assistant.applications.tool_plan import (
     MAX_STEPS,
     clarify_deadline,
     build_plan,
+    message_fragments,
 )
 
 WINDOW = timedelta(minutes=30)
@@ -28,6 +33,11 @@ HELP = (
     "добавить дедлайн, подготовить справку или временный пропуск. "
     "Попробуй «Когда первый экзамен и напомни подготовиться за три дня до него»."
 )
+CONDITIONAL_ACTION = re.compile(
+    r"\b(?:если|при условии|в случае)\b[^?!;]*?\b(?:запиши|добавь|напомни|поставь|создай|внеси|запланируй)(?:те)?\b",
+    re.I,
+)
+CONFIRM_TASK = "Пока ничего не записал. Подтверди действие отдельным сообщением с названием и сроком."
 
 
 @dataclass
@@ -165,6 +175,7 @@ class MobileTools:
         parts, tools = [], []
         pending = state.pending
         state.pending = None
+        pending_parts = {}
         try:
             while True:
                 step = agent.choose()
@@ -179,6 +190,16 @@ class MobileTools:
                 ):
                     break
                 part = self._execute(step, turn.session_id, now, state, tools, agent)
+                if step.name == "create_deadline":
+                    key = agent.last_literal
+                    if part["status"] == "clarify":
+                        pending_parts[key] = part
+                    elif part.get("deadlines") and key in pending_parts:
+                        # Не показываем промежуточный отказ после успешного поиска занятия.
+                        previous = pending_parts.pop(key)
+                        parts = [p for p in parts if p is not previous]
+                        if state.pending == step.text:
+                            state.pending = None
                 parts.append(part)
                 if step.name == "clarify":
                     break
@@ -189,12 +210,17 @@ class MobileTools:
             )
             if not parts:
                 state.pending = pending
-            parts.append(
-                _reply(
-                    "Не удалось проверить следующий шаг. Уточни просьбу отдельным сообщением.",
-                    "clarify",
+            if not (
+                str(exc) == "repeated_or_excess_call"
+                and pending_parts
+                and len(agent.calls) < MAX_STEPS
+            ):
+                parts.append(
+                    _reply(
+                        "Не удалось проверить следующий шаг. Уточни просьбу отдельным сообщением.",
+                        "clarify",
+                    )
                 )
-            )
         except (ApiError, TimeoutError, psycopg.Error):
             parts.append(
                 _reply(
@@ -203,6 +229,12 @@ class MobileTools:
                 )
             )
 
+        if (
+            CONDITIONAL_ACTION.search(turn.question)
+            and all(p["status"] == "answer" for p in parts)
+            and "create_deadline" not in tools
+        ):
+            parts.append(_reply(CONFIRM_TASK, "clarify"))
         result = _merge(parts, tools)
         if result["status"] == "temporary_error":
             state.pending = pending
@@ -222,13 +254,8 @@ class MobileTools:
                 if spec.reason in ("date", "title", "lesson"):
                     state.pending = request
                     return _reply(spec.error, "clarify")
-            if agent and re.search(
-                r"\b(?:если|при условии|в случае)\b", agent.message, re.I
-            ):
-                return _reply(
-                    "Пока ничего не записал. Подтверди действие отдельным сообщением с названием и сроком.",
-                    "clarify",
-                )
+            if agent and CONDITIONAL_ACTION.search(agent.message):
+                return _reply(CONFIRM_TASK, "clarify")
             return _reply(
                 "Уточни, что нужно найти или сделать. Для отправки заявки нажми кнопку на карточке."
                 if state.forms
@@ -265,8 +292,28 @@ class MobileTools:
                     return _reply(
                         "Расписание изменилось. Уточни занятие и дату.", "clarify"
                     )
+            query = step.text
+            if (
+                step.name == "get_schedule"
+                and agent
+                and not step.lesson_ref
+                and not state.recent
+                and not agent.requests
+                and len(message_fragments(agent.message)) == 1
+                and standalone_event(agent.message, lessons)
+            ):
+                # Для однозначного самостоятельного вопроса сохраняем исходные ограничения.
+                # В частности, сегодняшняя дата не должна появляться при перефразировании.
+                query = agent.message
             result = query_schedule(
-                step.text, lessons, now, tool=step.name if agent else None
+                query,
+                lessons,
+                now,
+                tool=step.name if agent else None,
+                requested_fields=agent.message
+                if agent and step.name == "get_schedule"
+                else "",
+                referenced=bool(step.lesson_ref),
             )
             tools.append(result.tool)
             if len(result.lessons) == 1:

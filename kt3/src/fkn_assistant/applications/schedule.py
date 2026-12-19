@@ -487,11 +487,34 @@ def _subject(q: str, link: bool, lessons: list[dict]) -> set[str] | None:
     }
 
 
+def standalone_event(text: str, lessons: list[dict]) -> bool:
+    """Проверяет, есть ли в одной реплике однозначные предмет и вид события."""
+    q = _normalize(text)
+    if re.search(
+        r"\b(?:его|ее|этот|тот|тогда|там|тоже|ранее|также|сравни|или когда)\b", q
+    ):
+        return False
+    kinds = (EXAM, CONTROL, CREDIT, r"\bлекци", r"\bсеминар", r"\bконсультаци")
+    if sum(bool(re.search(kind, q)) for kind in kinds) != 1:
+        return False
+    return len(_subject(q, False, lessons) or ()) == 1
+
+
 def query_schedule(
-    text: str, lessons: list[dict], now: datetime, *, tool: str | None = None
+    text: str,
+    lessons: list[dict],
+    now: datetime,
+    *,
+    tool: str | None = None,
+    requested_fields: str = "",
+    referenced: bool = False,
 ) -> ScheduleResult:
     """Выбирает занятия по состоянию на момент сообщения, не подменяя пропущенное событие."""
     q = _normalize(text)
+    # После выбора конкретной записи её номер относится к исходному списку.
+    if referenced and len(lessons) == 1:
+        q = _ORDINAL.sub(" ", q)
+    fields = _normalize(requested_fields)
     if (
         re.search(r"\b(?:напомн|дедлайн|задач|запиши|добавь)", q)
         and re.search(r"\bза ", q)
@@ -635,9 +658,9 @@ def query_schedule(
             text += "\n" + lesson["room"]
         if lesson.get("teacher"):
             text += "\n" + lesson["teacher"]
-        elif re.search(_TEACHER, q):
+        elif re.search(_TEACHER, q) or re.search(_TEACHER, fields):
             text += "\nПреподаватель в расписании не указан."
-        if link:
+        if link or re.search(LINK, fields):
             text += (
                 "\nОткрой ссылку на занятие."
                 if lesson.get("url")

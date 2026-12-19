@@ -112,6 +112,81 @@ class MobileAgentTests(MobileGatewayCase):
         self.assertEqual(reply["status"], "partial")
         self.assertFalse(self.student()["deadlines"])
 
+    def test_scoped_resume_without_free_text(self):
+        """Для дозаполнения даты модель выбирает запись, но не диктует её содержимое."""
+        self.script(call("create_deadline", query="d1"))
+        self.assertEqual(
+            self.ask("Напомни получить читательский билет")["status"], "clarify"
+        )
+        self.client.choose_tool.reset_mock()
+        self.script(
+            call("get_schedule", query="завтра в 11:10"), call("create_deadline")
+        )
+        result = self.ask("Завтра в 11:10")
+        exposed = self.client.choose_tool.call_args_list[0].args[1]
+        schema = next(
+            f["parameters"] for f in exposed if f["name"] == "create_deadline"
+        )
+        self.assertFalse(schema["properties"])
+        self.assertEqual(result["deadlines"][0]["due"][:16], "2026-12-15T11:10")
+        self.assertEqual(result["deadlines"][0]["title"], "Получить читательский билет")
+        self.script(call("create_deadline"))
+        self.assertFalse(self.ask("Теперь в пятницу")["tools"])
+        self.assertEqual(len(self.student()["deadlines"]), 1)
+
+    def test_no_stale_intermediate_errors(self):
+        """Успешная запись после поиска занятия заменяет только собственное уточнение."""
+        self.script(
+            call("create_deadline", query="d1"),
+            call("get_schedule", query="ближайшая лекция"),
+            call("create_deadline", query="d1", lesson_ref="s2"),
+        )
+        result = self.ask("Напомни выйти за полчаса до неё")
+        self.assertEqual(result["status"], "answer")
+        self.assertNotIn("не добавлен", result["text"])
+        self.assertEqual(len(self.student()["deadlines"]), 1)
+        self.script(
+            call("create_deadline", query="d1"), call("create_deadline", query="d1")
+        )
+        result = self.ask("Напомни позвонить вчера")
+        self.assertEqual(result["status"], "clarify")
+        self.assertNotIn("проверить следующий шаг", result["text"])
+
+    def test_referenced_event_does_not_apply_rank_twice(self):
+        """Когда календарь уже ограничен одной записью, позиция в старом списке не фильтрует её повторно."""
+        self.script(call("get_schedule", query="третья лекция"))
+        event = self.ask("Назови третью лекцию")["lessons"][0]
+        self.script(call("get_schedule", query="третья лекция", lesson_ref="previous"))
+        result = self.ask("Будет ссылка на трансляцию?")
+        self.assertEqual(result["lessons"], [event])
+        self.assertIn("не прикреплена", result["text"])
+
+    def test_calendar_rewrite_cannot_invent_or_drop_a_day(self):
+        """Самостоятельный вопрос с предметом и видом события ограничивает поиск исходной датой."""
+        event = self.calendar.return_value[0][0] | {
+            "title": "Гидроакустика",
+            "kind": "Лекция",
+        }
+        self.calendar.return_value = ([event], False)
+        self.script(call("get_schedule", query="лекция по гидроакустике в пятницу"))
+        result = self.ask("Гидроакустика в какой аудитории на лекции?")
+        self.assertEqual(result["lessons"], [event])
+        self.script(call("get_schedule", query="лекция по гидроакустике"))
+        other = self.ask(
+            "Завтра будет лекция по гидроакустике?", session_id=str(uuid4())
+        )
+        self.assertFalse(other["lessons"])
+
+    def test_conditional_reminder_without_explicit_clarification_call(self):
+        """В конце хода явно показываем, что для условной записи нужен отдельный запрос."""
+        self.script(call("get_breaks", query="завтра с 14:30 до 15:30"))
+        result = self.ask(
+            "Проверь окно завтра с 14:30 до 15:30. Если свободно, добавь задачу забрать ключи."
+        )
+        self.assertEqual(result["tools"], ["get_breaks"])
+        self.assertIn("Подтверди", result["text"])
+        self.assertFalse(self.student()["deadlines"])
+
     def test_follow_up_rechecks_calendar(self):
         """Для того же события ссылка берётся из свежего календаря и не переносится между чатами."""
         self.script(call("get_schedule", query="ближайшая лекция"))
