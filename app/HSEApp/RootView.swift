@@ -15,6 +15,7 @@ enum AppTab: Int, CaseIterable {
 }
 
 struct RootView: View {
+    @StateObject private var conversation = AssistantConversation()
     @State private var selection: AppTab = .schedule
 
     init() {
@@ -32,7 +33,7 @@ struct RootView: View {
             .ignoresSafeArea()
 
             if selection == .assistant {
-                AssistantView {
+                AssistantView(conversation: conversation) {
                     withAnimation(.snappy(duration: 0.25)) { selection = .schedule }
                 }
                 .transition(.move(edge: .trailing))
