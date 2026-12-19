@@ -8,9 +8,16 @@ from datetime import datetime, timedelta
 
 import psycopg
 
-from fkn_assistant.applications.deadlines import named_lesson, parse_deadline
+from fkn_assistant.applications.deadlines import (
+    is_deadline_write,
+    named_lesson,
+    parse_deadline,
+)
 from fkn_assistant.applications.schedule import (
     ScheduleUnavailable,
+    generic_lesson_reference,
+    matches_calendar_request,
+    summarize_lessons,
     query_schedule,
     standalone_event,
 )
@@ -46,6 +53,9 @@ class Conversation:
 
     updated: datetime
     forms: dict = field(default_factory=dict)
+    form_status: dict = field(default_factory=dict)
+    selection: list = field(default_factory=list)
+    previous_tasks: list = field(default_factory=list)
     lesson: dict | None = None
     pending: str | None = None
     replies: OrderedDict = field(default_factory=OrderedDict)
@@ -87,6 +97,45 @@ def _merge(parts, tools):
     return result
 
 
+def _refresh_lessons(prior, current):
+    """Проверяет каждое событие в свежем календаре и не копирует старые ссылки."""
+
+    def identity(item):
+        """Определяет стабильные поля занятия независимо от аудитории и ссылки."""
+        return (item["kind"], item["title"], item["start"])
+
+    wanted = {identity(item) for item in prior}
+    fresh = [item for item in current if identity(item) in wanted]
+    return fresh if {identity(item) for item in fresh} == wanted else []
+
+
+def _summarize_calendar(parts, question):
+    """Сводит несколько ответов за отдельные дни без повторного подсчёта пар."""
+    pieces = [p for p in parts if "lessons" in p and p["status"] == "answer"]
+    if len(pieces) < 2 or not summarize_lessons(question, []):
+        return
+    selected = []
+    details = []
+    for piece in pieces:
+        summary = summarize_lessons(question, piece["lessons"])
+        if not piece["text"].startswith(summary):
+            return  # Нельзя пересчитать по карточкам, если часть списка за пределами экрана.
+        for item in piece["lessons"]:
+            if item not in selected:
+                selected.append(item)
+        details.extend(piece["text"][len(summary) :].strip().split("\n\n"))
+    pieces[0].update(
+        text="\n\n".join(
+            [
+                summarize_lessons(question, selected),
+                *dict.fromkeys(filter(None, details)),
+            ]
+        ),
+        lessons=selected,
+    )
+    parts[:] = [p for p in parts if p is pieces[0] or p not in pieces[1:]]
+
+
 def _task_text(task):
     """Показывает срок в том же часовом поясе, что и расписание."""
     due = datetime.fromisoformat(task["due"])
@@ -126,6 +175,7 @@ class MobileTools:
                 route = reply["route"]
                 if state.forms.get(route) == button["draft_id"]:
                     state.forms.pop(route)
+                    state.form_status.pop(FORM_TOOLS[route], None)
             return 200, reply
         if turn.request_id in state.replies:
             original, reply = state.replies[turn.request_id]
@@ -181,9 +231,7 @@ class MobileTools:
                 step = agent.choose()
                 if step is None:
                     if not parts:
-                        parts.append(
-                            _reply("Уточни, что нужно найти или сделать.", "clarify")
-                        )
+                        parts.append(self._clarify(agent, state, now, tools))
                     break
                 if step.name == "clarify" and any(
                     p["status"] == "clarify" for p in parts
@@ -235,33 +283,66 @@ class MobileTools:
             and "create_deadline" not in tools
         ):
             parts.append(_reply(CONFIRM_TASK, "clarify"))
+        _summarize_calendar(parts, agent.message)
         result = _merge(parts, tools)
         if result["status"] == "temporary_error":
             state.pending = pending
         else:
-            state.recent.append({"message": turn.question[:400], "tools": list(tools)})
+            state.selection = result.get("lessons", [])
+            state.lesson = state.selection[0] if len(state.selection) == 1 else None
+            state.previous_tasks = result.get("deadlines", [])
+            state.recent.append(
+                {
+                    "message": turn.question[:400],
+                    "tools": list(tools),
+                    "outcome": result["status"],
+                }
+            )
         return result
+
+    @staticmethod
+    def _clarify(agent, state, now, tools):
+        """Объясняет недостающее поле или ограничение. Не совершает действий за модель."""
+        if agent:
+            if agent.guidance:
+                return _reply(agent.guidance, "clarify")
+            if CONDITIONAL_ACTION.search(agent.message):
+                return _reply(CONFIRM_TASK, "clarify")
+            if len(agent.requests) == 1 and "create_deadline" not in tools:
+                request = next(iter(agent.requests.values()))
+                spec = parse_deadline(request, now, day_context=agent.message)
+                if spec.reason in ("date", "time", "title", "lesson"):
+                    state.pending = request
+                    return _reply(spec.error, "clarify")
+            # При сомнении можно подсказать, чего не хватает, без разрешения на запись.
+            if not agent.requests and "create_deadline" not in tools:
+                tail = message_fragments(agent.message)[-1]
+                if (
+                    is_deadline_write(tail)
+                    and parse_deadline(tail, now).reason == "date"
+                ):
+                    return _reply(
+                        "На какую дату и время поставить напоминание? Укажи дело и срок вместе.",
+                        "clarify",
+                    )
+        if state.forms:
+            if "draft_ready" in state.form_status.values():
+                return _reply(
+                    "Сообщение не отправляет заявку. Проверь данные и нажми «Подтвердить» на карточке.",
+                    "clarify",
+                )
+            return _reply(
+                "Уточни недостающие данные на карточке. После этого сможешь подтвердить заявку.",
+                "clarify",
+            )
+        return _reply("Уточни, что нужно найти или сделать.", "clarify")
 
     def _execute(self, step, session, now, state, tools, agent=None):
         """Передаёт следующему шагу только однозначный результат расписания."""
         if step.name == "help":
             return _reply(HELP)
         if step.name == "clarify":
-            if agent and len(agent.requests) == 1 and "create_deadline" not in tools:
-                # Уточнение может запросить сама модель до первого вызова записи.
-                request = next(iter(agent.requests.values()))
-                spec = parse_deadline(request, now)
-                if spec.reason in ("date", "title", "lesson"):
-                    state.pending = request
-                    return _reply(spec.error, "clarify")
-            if agent and CONDITIONAL_ACTION.search(agent.message):
-                return _reply(CONFIRM_TASK, "clarify")
-            return _reply(
-                "Уточни, что нужно найти или сделать. Для отправки заявки нажми кнопку на карточке."
-                if state.forms
-                else "Уточни, что нужно найти или сделать.",
-                "clarify",
-            )
+            return self._clarify(agent, state, now, tools)
         if step.name == "uncertain":
             return _reply(
                 "Пропустил действие. Если оно нужно, отправь отдельную команду без условия.",
@@ -277,26 +358,38 @@ class MobileTools:
             except ScheduleUnavailable:
                 tools.append(step.name if agent else "get_schedule")
                 return _reply("Расписание временно недоступно.", "temporary_error")
-            if agent and step.name == "get_schedule" and step.lesson_ref:
-                # Ссылка на встречу могла измениться после предыдущей реплики.
-                prior = agent.lessons[step.lesson_ref]
-                lessons = [
-                    lesson
-                    for lesson in lessons
-                    if all(
-                        lesson[key] == prior[key] for key in ("kind", "title", "start")
-                    )
-                ]
-                if len(lessons) != 1:
+            query = step.text
+            ref = step.lesson_ref
+            if agent and step.name == "get_schedule" and not ref:
+                # Интерпретируем явную отсылку только внутри уже выбранного моделью календаря.
+                if agent.previous_list and re.search(
+                    r"\b(?:из них|из этих|из названных|среди них)\b",
+                    agent.message,
+                    re.I,
+                ):
+                    ref = "previous_list"
+                elif "previous" in agent.lessons and re.search(
+                    r"\b(?:туда|на него|на не[её]|на эту пару)\b", agent.message, re.I
+                ):
+                    ref = "previous"
+            if agent and step.name == "get_schedule" and ref:
+                prior = (
+                    agent.previous_list
+                    if ref == "previous_list"
+                    else [agent.lessons[ref]]
+                )
+                lessons = _refresh_lessons(prior, lessons)
+                if ref == "previous_list" and not agent.requests:
+                    query = agent.message
+                if len(lessons) != len(prior):
                     tools.append(step.name)
                     return _reply(
                         "Расписание изменилось. Уточни занятие и дату.", "clarify"
                     )
-            query = step.text
             if (
                 step.name == "get_schedule"
                 and agent
-                and not step.lesson_ref
+                and not ref
                 and not state.recent
                 and not agent.requests
                 and len(message_fragments(agent.message)) == 1
@@ -310,10 +403,8 @@ class MobileTools:
                 lessons,
                 now,
                 tool=step.name if agent else None,
-                requested_fields=agent.message
-                if agent and step.name == "get_schedule"
-                else "",
-                referenced=bool(step.lesson_ref),
+                requested_fields=agent.message if agent else "",
+                referenced=bool(ref),
             )
             tools.append(result.tool)
             if len(result.lessons) == 1:
@@ -333,7 +424,7 @@ class MobileTools:
             )
         if step.name == "create_deadline":
             lesson = agent.lessons.get(step.lesson_ref) if agent else state.lesson
-            return self._create(step, now, state, tools, lesson)
+            return self._create(step, now, state, tools, lesson, agent)
         if (
             agent is None
             and state.forms
@@ -346,18 +437,32 @@ class MobileTools:
                 "clarify",
             )
         tools.append(FORM_TOOLS.get(step.name, "search_documents"))
+        query = step.text
+        if (
+            agent
+            and step.name == DOCUMENTS
+            and not state.recent
+            and not agent.requests
+            and not agent.forms
+            and len(tools) == 1
+            and agent.message.count("?") <= 1
+        ):
+            # При первом поиске не теряем цифры и условия в пересказе модели.
+            query = agent.message
         reply = self.answer(
             session,
-            step.text,
+            query,
             now,
             target_route=step.name,
             budget=agent.deadline if agent else None,
+            search_hint=step.text if query != step.text else None,
         )
         if card := reply.get("draft"):
             state.forms[card["route"]] = card["draft_id"]
+            state.form_status[FORM_TOOLS[card["route"]]] = reply["status"]
         return reply
 
-    def _create(self, step, now, state, tools, lesson):
+    def _create(self, step, now, state, tools, lesson, agent=None):
         """Записывает только полную задачу с однозначным будущим сроком."""
         explicit = step.lesson_ref and named_lesson(step.text)
         if step.use_lesson and lesson and (explicit or "get_schedule" not in tools):
@@ -375,9 +480,28 @@ class MobileTools:
                     "Расписание изменилось. Запроси занятие заново. Дедлайн не добавлен.",
                     "clarify",
                 )
-            if explicit and query_schedule(
-                step.text, current, now, tool="get_schedule"
-            ).lessons != [lesson]:
+            if (
+                explicit
+                and not (
+                    len(agent.lessons) == 1
+                    and generic_lesson_reference(step.text, current)
+                    and (
+                        step.lesson_ref == "previous"
+                        or matches_calendar_request(
+                            [
+                                p
+                                for p in agent.parts
+                                if p not in agent.requests.values()
+                            ],
+                            lesson,
+                            current,
+                            now,
+                        )
+                    )
+                )
+                and query_schedule(step.text, current, now, tool="get_schedule").lessons
+                != [lesson]
+            ):
                 state.lesson = None
                 lesson = None
         if step.use_lesson and not lesson:
@@ -386,9 +510,26 @@ class MobileTools:
                 "Дедлайн не добавлен. Уточни, к какому занятию его привязать.",
                 "clarify",
             )
-        spec = parse_deadline(step.text, now, lesson if step.use_lesson else None)
+        task_ref = None
+        if step.use_task:
+            previous = agent.previous_tasks
+            if len(previous) != 1 or previous[0] not in self.agenda.tasks.list(
+                self.agenda.owner
+            ):
+                return _reply(
+                    "Уточни задачу и её текущий срок. Напоминание не добавлено.",
+                    "clarify",
+                )
+            task_ref = previous[0]
+        spec = parse_deadline(
+            step.text,
+            now,
+            lesson if step.use_lesson else None,
+            task=task_ref,
+            day_context=agent.message if agent else None,
+        )
         if spec.error:
-            if spec.reason in ("date", "title"):
+            if spec.reason in ("date", "time", "title"):
                 state.pending = step.text
             return _reply(spec.error, "clarify")
         tools.append(step.name)

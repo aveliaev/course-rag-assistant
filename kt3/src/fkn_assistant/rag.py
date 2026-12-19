@@ -89,6 +89,7 @@ class Rag:
         target_route=None,
         budget=None,
         detailed_sources=False,
+        search_hint=None,
     ):
         """Обрабатывает вопрос или нажатие и возвращает пару из ответа и внутренней трассировки.
 
@@ -209,14 +210,20 @@ class Rag:
             linked = self.search.linked_syllabus(text)
             if followup and (period or linked):
                 query = history[-1][0] if not linked else history[-1][0] + " " + text
-                decisions.note("state", "clarification_from_history", history_turns=len(history))
+                decisions.note(
+                    "state", "clarification_from_history", history_turns=len(history)
+                )
             if self.final:
                 from fkn_assistant.retrieval.answer_policy import select_evidence
                 from fkn_assistant.retrieval.course_context import resolve
 
                 query = resolve(text, history)
                 if query != text:
-                    decisions.note("state", "clarification_from_history", history_turns=len(history))
+                    decisions.note(
+                        "state",
+                        "clarification_from_history",
+                        history_turns=len(history),
+                    )
                 en = english(query)
                 linked = self.search.linked_syllabus(query)
                 period = period_for(query, True)
@@ -247,12 +254,31 @@ class Rag:
             if self.final:
                 hits, choice = select_evidence(query, period, linked, hits, en)
                 if detailed_sources and not choice:
+                    from fkn_assistant.retrieval.course_search import CourseSearch
                     from fkn_assistant.retrieval.detailed_sources import (
+                        combine_regulations,
                         INSTRUCTIONS,
                         detailed_evidence,
                     )
 
-                    hits = detailed_evidence(query, hits)
+                    # Подсказка не заменяет исходный вопрос и не повышает confidence.
+                    hint = ""
+                    if (
+                        search_hint
+                        and search_hint.casefold() != query.casefold()
+                        and isinstance(self.search, CourseSearch)
+                        and len(search_hint) <= 500
+                        and not linked
+                        and hits
+                        and confidence >= self.threshold
+                        and all(h["doc_kind"] == "regulation" for h in hits)
+                    ):
+                        related = self.search.related_regulations(
+                            query, search_hint, profile, period, deadline
+                        )
+                        hits = combine_regulations(hits, related)
+                        hint = search_hint
+                    hits = detailed_evidence(query, hits, hint=hint)
                     generation_options["source_instructions"] = INSTRUCTIONS
                 trace["evidence_ids"] = [h["citation_id"] for h in hits[:5]]
             if choice:
@@ -465,7 +491,9 @@ class Rag:
                 trace["validation_error"] = {
                     "stage": "citations",
                     "codes": ["missing_or_out_of_context"],
-                    "reason": "no_citations_for_answer" if not ids else "citation_out_of_context",
+                    "reason": "no_citations_for_answer"
+                    if not ids
+                    else "citation_out_of_context",
                     "status": obj.status,
                     "citations": list(obj.citations),
                     "context_size": len(used),
@@ -475,7 +503,8 @@ class Rag:
         if obj is None:
             decisions.note(
                 "validation",
-                trace["validation_error"].get("reason") or trace["validation_error"]["stage"],
+                trace["validation_error"].get("reason")
+                or trace["validation_error"]["stage"],
                 **{k: v for k, v in trace["validation_error"].items() if k != "stage"},
                 fallback="unverified_reply" if self.final else "extractive",
             )

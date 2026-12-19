@@ -23,9 +23,18 @@ DSN = os.environ.get(
 NUMBERS = {
     "один": 1,
     "одна": 1,
+    "одного": 1,
+    "одном": 1,
+    "одной": 1,
     "one": 1,
     "два": 2,
     "две": 2,
+    "двух": 2,
+    "трёх": 3,
+    "трех": 3,
+    "четырёх": 4,
+    "четырех": 4,
+    "пяти": 5,
     "two": 2,
     "три": 3,
     "three": 3,
@@ -41,6 +50,19 @@ _COPIES = re.compile(
     rf"(?<!\w)(-?\d+|{'|'.join(NUMBERS)})\s+"
     r"(?:(?:бумажн|электронн|заверенн)\w*\s+)?(?:экземпляр\w*|копи\w*|cop(?:y|ies))\b"
 )
+# Отдельный ответ о причине допустим без объекта. В развёрнутом ответе
+# проверяем, что потеряли именно пропуск, карту или упомянутый ранее предмет.
+_LOSS = r"(?:потеря[лн]\w*|утеря[лн]\w*|потеря|утеря|выронил[аи]?|lost)"
+_PASS_ITEM = r"(?:пропуска?|карт[ауые]|его|е[её]|pass|card|it)"
+LOST_PASS = re.compile(
+    rf"\b{_LOSS}\s+(?:(?:свой|свою|мой|мою|my|the)\s+)?{_PASS_ITEM}\b|"
+    rf"\b{_PASS_ITEM}\s+(?:я\s+)?{_LOSS}\b|"
+    rf"(?:^|[.,;!]\s*)(?:(?:я|свой|i|где-то)\s+)*{_LOSS}(?=\s*(?:$|[.,;!]))"
+)
+FORM_ORDER = re.compile(
+    r"\b(?:оформи|закажи|сделай|подготовь|составь|нуж(?:н\w*|ен)|мне бы|требуется|хочу|need|order)\b"
+)
+
 LABELS = {
     "building": ("корпус", "building"),
     "reason": ("причину", "reason"),
@@ -104,7 +126,7 @@ def _purpose(text):
         target = _COPIES.split(match[1], maxsplit=1)[0]
         target = re.split(
             r"\s+(?:на\s+(?:английск|русск)|(?:в\s+)?(?:бумажн|электронн)|"
-            r"справк[уаие]|пожалуйста|(?:нужн|оформ|подготов|сдела)\w*\b)",
+            r"справк[уаие]|пожалуйста|(?:нужн|оформ|подготов|сдела|просят|потребова|требу|запроси)\w*\b)",
             target,
             maxsplit=1,
         )[0].strip()
@@ -112,7 +134,8 @@ def _purpose(text):
             return "для " + target
     address = re.search(
         r"\bв\s+(?!(?:бумажн|электронн|цифров|печатн|формат|виде|количеств|двух|тр[её]х))"
-        r"[а-яё][^.,;!?]*?(?=$|[,.;!?]|\s+(?:на\s+(?:английск|русск)|в\s+(?:бумажн|электронн)|пожалуйста))",
+        r"[а-яё][^.,;!?]*?(?=$|[,.;!?]|\s+(?:на\s+(?:английск|русск)|в\s+(?:бумажн|электронн)|"
+        r"пожалуйста|просят|попросили|запросили|требуют|нужна|требуется|справк[уа]))",
         text,
     )
     return address[0].strip() if address else None
@@ -123,6 +146,16 @@ def extract(route, text, now):
     s = text.lower()
     values = {}
     if route == "temp_pass":
+        lost = LOST_PASS.search(s)
+        incident = lost or re.search(
+            r"забы[лв]|forgot|оставил[аи]?\s+(?:свой |свою )?(?:пропуск|карт\w*)", s
+        )
+        if incident:
+            values["reason"] = "lost" if lost else "forgot"
+            # У происшествия и заявки могут быть разные даты и места.
+            # При отдельной просьбе берём эти поля только из самой просьбы.
+            if order := FORM_ORDER.search(s, incident.end()):
+                s = s[order.start() :]
         for name, days in (
             ("вчера|yesterday", -1),
             ("завтра|tomorrow", 1),
@@ -141,12 +174,6 @@ def extract(route, text, now):
         match = re.search(r"\bdemo_[a-z0-9]+\b", s)
         if match:
             values["building"] = match[0].upper()
-        if re.search(
-            r"забы[лв]|forgot|оставил[аи]?\s+(?:свой |свою )?(?:пропуск|карт\w*)", s
-        ):
-            values["reason"] = "forgot"
-        if re.search(r"потеря|утеря|lost", s):
-            values["reason"] = "lost"
     else:
         for pattern, key, val in (
             (r"французск|french", "language", "fr"),
@@ -155,7 +182,7 @@ def extract(route, text, now):
             (r"китайск|chinese", "language", "zh"),
             (r"английск|english", "language", "en"),
             (r"русск|russian", "language", "ru"),
-            (r"бумажн|on paper|hard copy", "format", "paper"),
+            (r"бумажн|на\s+бумаге|on paper|hard copy", "format", "paper"),
             (r"электрон|electronic|digital", "format", "electronic"),
             (r"работодател|employer", "purpose", "для работодателя"),
             (r"виз[аыу]|visa", "purpose", "для визы"),
@@ -436,6 +463,8 @@ class Sandbox:
             if missing or invalid:
                 labels = ", ".join(LABELS[k][int(en)] for k in missing + invalid)
                 answer = f"Please specify: {labels}." if en else f"Уточни {labels}."
+                if not en and invalid:
+                    answer += " " + " ".join(rules["clauses"][k] for k in invalid)
                 if schedule_down:
                     answer = "Расписание недоступно. " + answer
             return with_rules(

@@ -24,7 +24,7 @@ from fkn_assistant.retrieval.retrieval_config import calibration
 from fkn_assistant.snapshot import snapshot
 
 NOW = datetime.fromisoformat("2026-12-20T09:00:00+03:00")
-SETS = {"regression-10": 10, "independent-50": 50}
+SETS = {"regression-10": 10, "independent-50": 50, "holdout-50": 50}
 CARD_FIELDS = {
     "purpose",
     "language",
@@ -112,7 +112,26 @@ def tasks(gateway):
     ]
 
 
-def run_cases(rag, dataset: str, output: Path):
+def checked_prefix(source: Path, metadata: dict, cases: list[dict]) -> list[str]:
+    """Разрешает продолжить неизменный набор только с нового независимого профиля."""
+    lines = source.read_text(encoding="utf-8").splitlines()
+    if not lines or json.loads(lines[0]) != {"meta": metadata}:
+        raise ValueError("Параметры предыдущего запуска не совпадают.")
+    rows = [json.loads(line) for line in lines[1:]]
+    n = len(rows)
+    if not 0 < n < len(cases) or [r["id"] for r in rows] != [
+        c["id"] for c in cases[:n]
+    ]:
+        raise ValueError("Ожидается неполный журнал с исходным порядком сообщений.")
+    if any(row["submitted"] for row in rows):
+        raise ValueError("В журнале есть отправленные заявки.")
+    used = {c["student"] for c in cases[:n]}
+    if any(c["student"] in used for c in cases[n:]):
+        raise ValueError("Продолжение потребует данных предыдущего профиля.")
+    return lines[1:]
+
+
+def run_cases(rag, dataset: str, output: Path, *, resume_from: Path | None = None):
     """Выполняет сообщения по порядку, без нажатия кнопок. Любой повтор создаёт новый файл."""
     if "VORON_SCHEDULE_FILE" in os.environ:
         raise SystemExit(
@@ -134,10 +153,14 @@ def run_cases(rag, dataset: str, output: Path):
         collection=rag.search.index["collection"],
         threshold=rag.threshold,
     )
+    prefix = checked_prefix(resume_from, metadata, cases) if resume_from else []
     with output.open("x", encoding="utf-8") as log:
         log.write(json.dumps({"meta": metadata}, ensure_ascii=False) + "\n")
+        for line in prefix:
+            log.write(line + "\n")
+        log.flush()
         client.authenticate(Deadline(20))
-        for case in cases:
+        for case in cases[len(prefix) :]:
             student = case["student"]
             if student not in users:
                 users[student] = MobileGateway(
@@ -200,6 +223,11 @@ def main():
     parser.add_argument("--dataset", choices=SETS, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
+        "--resume-from",
+        type=Path,
+        help="Сохранить пройденные шаги в новом журнале и продолжить с независимого профиля",
+    )
+    parser.add_argument(
         "--regulations-only",
         action="store_true",
         help="Индексировать в памяти только действующие общеуниверситетские положения",
@@ -227,7 +255,7 @@ def main():
         )
         cleanup.callback(client.close)
         rag = Rag(search, client, sandbox=sandbox, final=True, threshold=threshold)
-        run_cases(rag, args.dataset, args.output)
+        run_cases(rag, args.dataset, args.output, resume_from=args.resume_from)
 
 
 if __name__ == "__main__":
