@@ -63,4 +63,4 @@
 
 На первом скриншоте показан ответ из [сохранённого прогона B0](design-doc/kt3/evidence/README.md), файл `dev/responses/E029-1.json`. Карточки справки и пропуска получены в симуляторе через локальный сервер.
 
-[Результаты КТ4](design-doc/design_doc_kt4.md#results) · [Материалы КТ3 и КТ4](design-doc/) · [Лицензия MIT](LICENSE)
+[Результаты КТ4](design-doc/design_doc_kt4.md#итоги-кт4) · [Материалы КТ3 и КТ4](design-doc/) · [Лицензия MIT](LICENSE)
