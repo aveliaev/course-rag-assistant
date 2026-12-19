@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "kt3/.cache/ios"
+SERVER = ROOT / "design-doc/kt3"
+BUILD = SERVER / ".cache/ios"
 BUNDLE = "ru.hse.student.prototype.gigachat"
 
 
@@ -37,7 +38,7 @@ def main():
     phone = phones[0]
     token = secrets.token_hex(24)
     server_env = dict(
-        os.environ, KT3_MOBILE_TOKEN=token, PYTHONPATH=str(ROOT / "kt3/src")
+        os.environ, KT3_MOBILE_TOKEN=token, PYTHONPATH=str(SERVER / "src")
     )
     if key:
         server_env["GIGACHAT_CREDENTIALS"] = key

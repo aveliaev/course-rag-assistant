@@ -10,16 +10,16 @@
 
 ```sh
 review_dir=$(mktemp -d)
-unzip -q kt3/evidence/b0-reference-kt3/human-review-packet.zip -d "$review_dir"
-tar -xzf kt3/evidence/b0-reference-kt3/evidence.tar.gz -C "$review_dir"
+unzip -q design-doc/kt3/evidence/b0-reference-kt3/human-review-packet.zip -d "$review_dir"
+tar -xzf design-doc/kt3/evidence/b0-reference-kt3/evidence.tar.gz -C "$review_dir"
 
 # Используйте заполненные reviewer-a.jsonl и reviewer-b.jsonl.
-PYTHONPATH=kt3/src kt3/.venv/bin/python -m fkn_assistant.evaluation.report "$review_dir" --agreement \
+PYTHONPATH=design-doc/kt3/src design-doc/kt3/.venv/bin/python -m fkn_assistant.evaluation.report "$review_dir" --agreement \
   "$review_dir/reviewer-a.jsonl" "$review_dir/reviewer-b.jsonl" \
   > "$review_dir/agreement.json"
 
 # Используйте заполненный итоговый файл по всем 50 ID.
-PYTHONPATH=kt3/src kt3/.venv/bin/python -m fkn_assistant.evaluation.report "$review_dir" --grades "$review_dir/final.jsonl" \
+PYTHONPATH=design-doc/kt3/src design-doc/kt3/.venv/bin/python -m fkn_assistant.evaluation.report "$review_dir" --grades "$review_dir/final.jsonl" \
   > "$review_dir/results-with-human-review.md"
 ```
 

@@ -40,13 +40,13 @@
 - [Итоговый JSONL](final.jsonl) — 50 строк в порядке исходной выборки.
 - [Согласие и матрицы](agreement.json), [сводка и SHA-256](summary.json).
 
-Из корня репозитория после извлечения [архива B0](../b0-run.tar.gz) в `kt3/runs/from-archive`:
+Из корня репозитория после извлечения [архива B0](../b0-run.tar.gz) в `design-doc/kt3/runs/from-archive`:
 
 ```sh
-annotation_dir=kt3/evidence/ai-review-simulation
+annotation_dir=design-doc/kt3/evidence/ai-review-simulation
 review_tmp=$(mktemp -d)
 head -n 10 "$annotation_dir/reviewer-a.jsonl" > "$review_tmp/a-common.jsonl"
 head -n 10 "$annotation_dir/reviewer-b.jsonl" > "$review_tmp/b-common.jsonl"
-kt3/.venv/bin/fkn-report kt3/runs/from-archive/dev --agreement "$review_tmp/a-common.jsonl" "$review_tmp/b-common.jsonl"
-kt3/.venv/bin/fkn-report kt3/runs/from-archive/dev --grades "$annotation_dir/final.jsonl"
+design-doc/kt3/.venv/bin/fkn-report design-doc/kt3/runs/from-archive/dev --agreement "$review_tmp/a-common.jsonl" "$review_tmp/b-common.jsonl"
+design-doc/kt3/.venv/bin/fkn-report design-doc/kt3/runs/from-archive/dev --grades "$annotation_dir/final.jsonl"
 ```

@@ -3,14 +3,16 @@
 import json
 import re
 import subprocess
+from pathlib import Path
 
 from paired import build
 
 from fkn_assistant.config import BASE, REPO
 from fkn_assistant.evaluation.dataset import snapshot
 
-OUT = REPO / "kt4/evidence"
-DOC = REPO / "design_doc_kt4.md"
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "evidence"
+DOC = HERE.parent / "design_doc_kt4.md"
 REV = "8e3b066201e9a34a62b64841d23118269af6b649"
 
 

@@ -5,8 +5,8 @@ spans.jsonl.gz; metrics.jsonl.gz is joined by trace_id only for fields the
 spans do not carry (case type and protective fallback). summary.json and the
 reference values in config.json are used as a cross-check, never as input.
 
-    python3 kt4/dashboard/build.py            # build index.html, report.md, check
-    python3 kt4/dashboard/build.py --check    # only recompute and check
+    python3 design-doc/kt4/dashboard/build.py            # build index.html, report.md, check
+    python3 design-doc/kt4/dashboard/build.py --check    # only recompute and check
 """
 
 import argparse
@@ -39,7 +39,7 @@ def ms(span):
 
 
 def p95(values):
-    """Nearest rank, rounded up: the same rule as kt4/verify.py."""
+    """Nearest rank, rounded up: the same rule as design-doc/kt4/verify.py."""
     values = sorted(values)
     return values[math.ceil(0.95 * len(values)) - 1] if values else None
 
@@ -54,7 +54,7 @@ def mean(values):
     return sum(values) / len(values) if values else None
 
 
-# Limits from kt3/src/fkn_assistant/rag.py Rag.generate: the sources and the whole input
+# Limits from design-doc/kt3/src/fkn_assistant/rag.py Rag.generate: the sources and the whole input
 # are trimmed after count_tokens, before the model call.
 SOURCE_LIMIT, INPUT_LIMIT, FRAMING_RESERVE, HISTORY_LIMIT = 2000, 2900, 80, 400
 
@@ -285,7 +285,7 @@ def report(rows, config, problems):
     md = [f"# {config['title']}\n\n"]
     md.append("Статическая копия дашборда для просмотра на GitHub. Интерактивная версия с фильтрами — "
               "[index.html](index.html), инструкция — [README.md](README.md).\n\n")
-    md.append(f"Источник: `kt4/evidence/spans.jsonl.gz`, run_id {', '.join(f'`{r}`' for r in run_ids)}. "
+    md.append(f"Источник: `design-doc/kt4/evidence/spans.jsonl.gz`, run_id {', '.join(f'`{r}`' for r in run_ids)}. "
               f"Ходов {len(rows)}. P95 — ближайший ранг вверх, P50 — медиана.\n\n")
     md.append("![Скриншот дашборда](screenshot.png)\n\n")
     md.append("## Задержка и вызовы\n\n" + head)

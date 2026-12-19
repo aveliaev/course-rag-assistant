@@ -4,7 +4,7 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parent
 BASE = PACKAGE.parents[1]
-REPO = BASE.parent
+REPO = BASE.parents[1]  # <repository>/design-doc/kt3
 RESOURCES = PACKAGE / "resources"
 CACHE = BASE / ".cache"
 
