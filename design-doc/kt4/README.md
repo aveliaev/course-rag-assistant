@@ -1,6 +1,6 @@
-# КТ4 · RAG и парная оценка
+# КТ4 · итоговая проверка Ворона
 
-[Сравнение v1 и v2](comparison.md) · [Единый дизайн-док](../design_doc_kt4.md) · [Манифест](evidence/manifest.json) · [Результаты](evidence/summary.json) · [Проверки диалогов](evidence/dialogues.json)
+[Итоговый дизайн-документ КТ4](../design_doc_kt4.md) · [Сравнение v1 и v2](comparison.md) · [Манифест](evidence/manifest.json) · [Результаты](evidence/summary.json) · [Проверки диалогов](evidence/dialogues.json)
 
 ## Что можно проверить без модели
 
@@ -17,7 +17,7 @@ python3 design-doc/kt4/dashboard/build.py
 PYTHONPATH=src .venv/bin/python -m fkn_assistant.evaluation.replay check ../kt4/replay/records --trace-id TRACE_ID
 ~~~
 
-Для Ильи. В корне turn записаны run_id, task_id, хеш case_id, split, variant, repeat, outcome, steps, error_code, context и cost_rub. Продолжительность — разница end_time и start_time. В архиве Final v2 корень turn охватывал весь `attempt()`, включая сверку с эталоном и чтение журнала песочницы. В новых прогонах корень открывается вокруг `Rag.turn` и закрывается сразу после проверенного ответа, а также содержит `decisions`, `decision.rule`, `validation.*`, `fallback` и `input_budget.*`. TTFT в миллисекундах хранится только у generate с непустой выдачей. Обращения к модели идут по одному. В историю технических отказов не включены предварительные пробы API. При ограничении 429 запуск откладывает запрос и учитывает только итоговую попытку. Полные исходные записи в design-doc/kt3/runs/kt4-full остаются приватными. Экспорт для дашборда не содержит всех входов зависимостей для реплея.
+В корневой записи `turn` указаны run_id, task_id, хеш case_id, split, variant, repeat, outcome, steps, error_code, context и cost_rub. Продолжительность — разница end_time и start_time. В архиве Final v2 корень turn охватывал весь `attempt()`, включая сверку с эталоном и чтение журнала песочницы. В новых прогонах корень открывается вокруг `Rag.turn` и закрывается сразу после проверенного ответа, а также содержит `decisions`, `decision.rule`, `validation.*`, `fallback` и `input_budget.*`. TTFT в миллисекундах хранится только у generate с непустой выдачей. Обращения к модели идут по одному. В историю технических отказов не включены предварительные пробы API. При ограничении 429 запуск откладывает запрос и учитывает только итоговую попытку. Полные исходные записи в design-doc/kt3/runs/kt4-full остаются приватными. Экспорт для дашборда не содержит всех входов зависимостей для реплея.
 
 ## Локальный запуск
 
