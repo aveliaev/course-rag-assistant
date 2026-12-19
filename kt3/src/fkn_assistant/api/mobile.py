@@ -18,6 +18,7 @@ from fkn_assistant.api.mobile_tools import MobileTools
 from fkn_assistant.api.student import Agenda
 from fkn_assistant.applications.forms import Sandbox
 from fkn_assistant.applications.schedule import load_schedule
+from fkn_assistant.applications.tool_plan import DOCUMENTS
 from fkn_assistant.config import REPO, RESOURCES
 from fkn_assistant.providers.gigachat import GigaChat
 from fkn_assistant.rag import Rag
@@ -118,6 +119,12 @@ class MobileGateway:
 
     def _answer(self, session, text, now, button=None, target_route=None):
         """Сохраняет правила Final для цитат, версий карточек и подтверждения кнопкой."""
+        if target_route == DOCUMENTS and self.rag.search is None:
+            return {
+                "status": "refuse",
+                "text": "В этом режиме поиск по документам отключён. Доступны расписание, дедлайны и заявки.",
+                "sources": [],
+            }
         answer, trace = self.rag.turn(
             "ios-demo",
             str(session),
@@ -152,6 +159,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18084)
     parser.add_argument("--student", default="demo-student-001")
+    parser.add_argument(
+        "--tools-only",
+        action="store_true",
+        help="Только расписание, дедлайны и учебные заявки без модели и индекса",
+    )
     args = parser.parse_args()
     token = os.environ.get("KT3_MOBILE_TOKEN", "")
     if len(token) < 24 or not token.isascii() or any(c.isspace() for c in token):
@@ -160,14 +172,20 @@ def main():
     if args.student not in profiles or not profiles[args.student].get("is_synthetic"):
         parser.error("Нужен синтетический профиль КТ2.")
     with ExitStack() as stack:
-        client = GigaChat(REPO / ".env", RESOURCES / "russian_trusted_root_ca_pem.crt")
-        stack.callback(client.close)
-        threshold = calibration()["threshold"]
-        search = CourseSearch(REPO)
-        stack.callback(search.client.close)
         sandbox = Sandbox()
         stack.callback(sandbox.db.close)
-        rag = Rag(search, client, sandbox=sandbox, final=True, threshold=threshold)
+        if args.tools_only:
+            rag = Rag(None, None, sandbox=sandbox, final=True)
+            print("Локальные инструменты · поиск по документам отключён", flush=True)
+        else:
+            client = GigaChat(
+                REPO / ".env", RESOURCES / "russian_trusted_root_ca_pem.crt"
+            )
+            stack.callback(client.close)
+            threshold = calibration()["threshold"]
+            search = CourseSearch(REPO)
+            stack.callback(search.client.close)
+            rag = Rag(search, client, sandbox=sandbox, final=True, threshold=threshold)
         gateway = MobileGateway(rag, profiles[args.student])
         # Serialize turns for this local demo's single PostgreSQL connection.
         server = stack.enter_context(

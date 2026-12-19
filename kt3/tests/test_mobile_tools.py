@@ -280,3 +280,16 @@ class MobileToolsTests(unittest.TestCase):
         changed = self.ask("Напомни за час до него")
         self.assertNotIn("create_deadline", changed["tools"])
         self.assertIn("изменилось", changed["text"])
+
+    def test_explicit_tools_only_mode(self):
+        """При отключённом RAG продолжает остальные шаги без обращения к модели."""
+        self.gateway.rag.search = self.gateway.rag.client = None
+        reply = self.ask(
+            "Как подать апелляцию? Напомни за день до первого экзамена и оформи справку для визы на русском"
+        )
+        self.assertIn("отключён", reply["text"])
+        self.assertEqual(reply["status"], "partial")
+        self.assertEqual(len(reply["deadlines"]), 1)
+        self.assertEqual(reply["draft"]["fields"]["language"], "ru")
+        self.search.retrieve.assert_not_called()
+        self.client.generate.assert_not_called()
