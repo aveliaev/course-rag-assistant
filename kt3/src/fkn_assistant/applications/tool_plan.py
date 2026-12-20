@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from fkn_assistant.applications.deadlines import (
+    DeadlineFields,
     is_deadline_list,
     is_deadline_write,
     is_temporal_phrase,
@@ -82,6 +83,7 @@ class Step:
     use_lesson: bool = False
     lesson_ref: str | None = None
     use_task: bool = False
+    deadline_fields: DeadlineFields | None = None
 
 
 def starts_request(text: str) -> bool:

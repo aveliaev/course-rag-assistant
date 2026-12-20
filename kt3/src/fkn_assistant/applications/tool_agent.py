@@ -4,6 +4,7 @@ import json
 from datetime import datetime
 
 from fkn_assistant.applications.deadlines import (
+    DeadlineFields,
     complete_deadline,
     needs_lesson,
     refers_to_task,
@@ -52,8 +53,11 @@ PROMPT = """Ты управляешь инструментами Ворона, �
 Для срока относительно известного занятия используй lesson_ref из previous. Для нового сначала запроси get_schedule.
 Затем передай в create_deadline полученный lesson_ref. Без привязки к занятию пропусти lesson_ref.
 Не вычисляй даты сам. Если результата нет, не подставляй другую пару.
-Для новой задачи в create_deadline передай в query только ключ из deadline_requests.
-Для каждой задачи выбирай её собственный ключ. Текст и время сервер возьмёт из сообщения.
+Для каждой новой задачи вызови create_deadline с четырьмя строками: query (ключ из deadline_requests), title (дело), date_text (дата), time_text (время).
+Скопируй поля из одной просьбы. Сохрани год и цифры. Часы и минуты могут быть разделены пробелом даже после названия.
+Если поле отсутствует, передай пустую строку. Не выдумывай название, дату или время.
+Например, «на 4 января 19 05 позвонить маме» даёт title="позвонить маме", date_text="4 января", time_text="19 05".
+Для срока относительно занятия, задачи или через интервал оставь дату и время пустыми и передай нужную ссылку.
 Создание возвращает одну задачу. Если просят показать список, вызови list_deadlines отдельно.
 Если есть pending_deadline и студент уточнил занятие, найди его через get_schedule с учётом уточнения.
 Если в pending_deadline указано, что студент ответил на вопрос о поле, вызови create_deadline без аргументов.
@@ -67,11 +71,13 @@ PROMPT = """Ты управляешь инструментами Ворона, �
 Если пользователь пишет «подтверждаю», вызови ask_clarification для подсказки о кнопке."""
 
 
-def _function(name, description, *, query=None, optional=None):
+def _function(name, description, *, query=None, required=None, optional=None):
     """Строит описание функции в формате GigaChat с явным списком полей."""
     fields = {}
     if query:
         fields["query"] = {"type": "string", "description": query}
+    for key, hint in (required or {}).items():
+        fields[key] = {"type": "string", "description": hint}
     return {
         "name": name,
         "description": description,
@@ -84,6 +90,11 @@ def _function(name, description, *, query=None, optional=None):
 
 
 _FORM_KEY = "Ключ из form_requests этой функции, например f1. Сервер сам возьмёт исходный текст."
+_DEADLINE_FIELDS = {
+    "title": "Дело без команды, даты и времени. Сохрани формулировку студента.",
+    "date_text": "Дата из команды, например завтра или 15 января. Без даты верни пустую строку.",
+    "time_text": "Время из команды, например 16 45 или в 9 утра. Без времени верни пустую строку.",
+}
 FUNCTIONS = [
     _function(
         "search_documents",
@@ -112,8 +123,9 @@ FUNCTIONS = [
     ),
     _function(
         "create_deadline",
-        "Добавить одну задачу по просьбе студента. Не возвращает общий список.",
+        "Выделить название, дату и время из одной просьбы студента и создать дедлайн.",
         query="Ключ из deadline_requests.",
+        required=_DEADLINE_FIELDS,
         optional={
             "lesson_ref": {
                 "type": "string",
@@ -167,8 +179,8 @@ def _arguments(name, args):
         if schema["properties"][key]["type"] == "boolean":
             if type(value) is not bool:
                 raise InvalidCall("argument_type")
-        elif key == "lesson_ref" and value in (None, ""):
-            # Пустое необязательное поле не задаёт ссылку на занятие.
+        elif (key == "lesson_ref" or key in _DEADLINE_FIELDS) and value in (None, ""):
+            # Пустое необязательное поле не задаёт значение.
             continue
         elif (
             not isinstance(value, str)
@@ -326,6 +338,9 @@ class ToolAgent:
             and "query" not in args
         ):
             args = {"query": "resume", **args}
+        if name == "create_deadline" and isinstance(args, dict):
+            # Уточнения и старые клиенты передают только ключ исходной команды.
+            args = {**dict.fromkeys(_DEADLINE_FIELDS, ""), **args}
         query = _arguments(name, args)
         route = _ROUTES.get(name, name)
         ref = args.get("lesson_ref") or None
@@ -388,6 +403,11 @@ class ToolAgent:
             raise InvalidCall("unexpected_lesson")
         if use_lesson and not ref and len(self.lessons) == 1:
             ref = next(iter(self.lessons))
+        fields = None
+        if name == "create_deadline" and args.get("title") and args.get("date_text"):
+            fields = DeadlineFields(
+                args["title"], args["date_text"], args.get("time_text") or ""
+            )
         literal = _literal(query)
         if name == "create_deadline" and literal in self.saved_requests:
             raise InvalidCall("already_written")
@@ -422,6 +442,7 @@ class ToolAgent:
             use_lesson=use_lesson,
             lesson_ref=ref,
             use_task=use_task,
+            deadline_fields=fields,
         )
 
     def _request(self, query: str) -> str:

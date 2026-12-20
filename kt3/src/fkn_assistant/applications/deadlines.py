@@ -163,6 +163,15 @@ class DeadlineSpec:
     reason: str | None = None
 
 
+@dataclass(frozen=True)
+class DeadlineFields:
+    """Фрагменты одной команды, которые модель выделила для календарного срока."""
+
+    title: str
+    date_text: str
+    time_text: str = ""
+
+
 def _normalize_clock(text: str) -> str:
     """Восстанавливает двоеточие после даты или предлога, сохраняя числа в названии."""
     return _SPACED_CLOCK.sub(r"\g<anchor> \g<hh>:\g<mm>", text)
@@ -487,6 +496,41 @@ def _take(pattern: re.Pattern, text: str) -> tuple[re.Match | None, str]:
     return match, text[: match.start()] + " " + text[match.end() :]
 
 
+def _calendar_fields(
+    body: str, fields: DeadlineFields
+) -> tuple[re.Match, re.Match | None, str]:
+    """Сверяет разбор модели с одной разрешённой командой, включая все числа и название."""
+    body = " ".join(body.split())
+    date_text = " ".join(fields.date_text.split())
+    time_text = " ".join(fields.time_text.split())
+    source_day, body = _take(_DATE, body)
+    day = _DATE.fullmatch(date_text.casefold())
+    if not source_day or not day:
+        raise ValueError("missing date")
+    # Не даём модели перенести явно указанный год в заголовок.
+    if tuple(s.casefold() if s else s for s in source_day.groups()) != day.groups():
+        raise ValueError("unverified date")
+    clock, body = _take(_TIME, body)
+    if time_text:
+        time_text = re.sub(r"(\d{1,2})\s+(\d{2})\b", r"\1:\2", time_text)
+        proposed_time = _TIME.fullmatch(time_text)
+        if not proposed_time:
+            raise ValueError("invalid time field")
+        if not clock and proposed_time["hour"]:
+            # Модель может выделить часы даже после названия без предлога.
+            raw, body = _take(re.compile(r"\b(\d{1,2}) (\d{2})\b"), body)
+            if raw:
+                clock = _TIME.fullmatch(f"{raw[1]}:{raw[2]}")
+        if not clock or _clock_time(clock) != _clock_time(proposed_time):
+            raise ValueError("unverified time")
+        clock = proposed_time
+    title = " ".join(body.strip(_TRIM).split())
+    expected = " ".join(fields.title.strip(_TRIM).split())
+    if not title or title.casefold() != expected.casefold():
+        raise ValueError("unverified title")
+    return day, clock, title
+
+
 def _relative_time(
     source: dict, event: re.Match | None, offset: re.Match | None, *, task: bool
 ) -> datetime:
@@ -515,6 +559,7 @@ def parse_deadline(
     *,
     task: dict | None = None,
     day_context: date | str | None = None,
+    fields: DeadlineFields | None = None,
 ) -> DeadlineSpec:
     """Разбирает команду без побочных эффектов. Пропущенная дата требует уточнения."""
     invalid = DeadlineSpec(
@@ -528,8 +573,11 @@ def parse_deadline(
         now = _moscow(now)
         # Дробная запись количества может выглядеть как день и месяц.
         offset, title = _take(_OFFSET, title)
-        day, title = _take(_DATE, title)
-        clock, title = _take(_TIME, title)
+        if fields and not (offset or lesson or task or ask or _SAME_DAY.search(title)):
+            day, clock, title = _calendar_fields(title, fields)
+        else:
+            day, title = _take(_DATE, title)
+            clock, title = _take(_TIME, title)
         event, title = _take(_EVENT, title)
         same_day, title = _take(_SAME_DAY, title)
         if _UNPARSED_TIME.search(title):

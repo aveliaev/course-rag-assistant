@@ -527,6 +527,7 @@ class MobileTools:
             lesson if step.use_lesson else None,
             task=task_ref,
             day_context=agent.message if agent else None,
+            fields=step.deadline_fields,
         )
         if spec.error:
             if spec.reason in ("date", "time", "title"):
