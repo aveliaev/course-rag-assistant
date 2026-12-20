@@ -9,9 +9,9 @@ import uuid
 from contextlib import contextmanager
 from datetime import date, timedelta
 
-import psycopg
 from psycopg.types.json import Jsonb
 
+from fkn_assistant.applications.database import Database
 from fkn_assistant.applications.eligibility import can_apply
 from fkn_assistant.config import RESOURCES
 from fkn_assistant.responses import result
@@ -201,9 +201,7 @@ def extract(route, text, now):
 class Sandbox:
     def __init__(self):
         """Открывает соединение с PostgreSQL и создаёт отсутствующие таблицы учебной среды."""
-        self.db = psycopg.connect(
-            DSN, autocommit=True, connect_timeout=3, options="-c statement_timeout=2500"
-        )
+        self.db = Database(DSN)
         self.db.execute("""create table if not exists kt3_drafts(
             space text, session text, owner text, id uuid primary key, route text, body jsonb, sources jsonb,
             status text, revision int, token text, shown timestamptz, expires timestamptz,
