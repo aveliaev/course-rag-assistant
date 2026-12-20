@@ -41,6 +41,12 @@ _DATE = re.compile(
     r"(?:(?:[./]|\s+)(?P<year>\d{4}|\d{2})(?!:))?)\b",
     re.I,
 )
+# Учитываем время до разбора необязательного двузначного года.
+_SPACED_CLOCK = re.compile(
+    rf"(?P<anchor>{_DATE.pattern},?|\b(?:в|до|к|на|или))\s+"
+    r"(?P<hh>\d{1,2})\s+(?P<mm>\d{2})\b(?![./:-]\d)",
+    re.I,
+)
 _NUMBERS = {
     "один": 1,
     "одну": 1,
@@ -157,6 +163,11 @@ class DeadlineSpec:
     reason: str | None = None
 
 
+def _normalize_clock(text: str) -> str:
+    """Восстанавливает двоеточие после даты или предлога, сохраняя числа в названии."""
+    return _SPACED_CLOCK.sub(r"\g<anchor> \g<hh>:\g<mm>", text)
+
+
 def is_deadline_list(text: str) -> bool:
     """Распознаёт чтение личного списка, в том числе вопрос без глагола."""
     q = text.lower()
@@ -188,7 +199,9 @@ def _temporal_prefix(text: str) -> tuple[str, str]:
 
 def is_temporal_phrase(text: str) -> bool:
     """Проверяет, что перед запятой есть только срок будущей команды."""
-    timing, rest = _temporal_prefix(re.sub(_PREFIX, "", text, flags=re.I))
+    timing, rest = _temporal_prefix(
+        re.sub(_PREFIX, "", _normalize_clock(text), flags=re.I)
+    )
     return bool(timing and not rest)
 
 
@@ -253,7 +266,7 @@ def _command_text(text: str) -> str:
 
 def is_deadline_write(text: str) -> bool:
     """Требует явную команду. Упоминание сроков, отрицание и вопрос не разрешают запись."""
-    text = _command_text(text)
+    text = _command_text(_normalize_clock(text))
     command = _COMMAND.match(text)
     if not command or "?" in text or _QUESTION.search(text):
         return False
@@ -509,7 +522,8 @@ def parse_deadline(
     )
     ask = _ASK_TIME.search(text)
     request = text[: ask.start()] if ask else text
-    title = _COMMAND.sub("", _command_text(_corrected_time(request)), count=1)
+    request = _corrected_time(_normalize_clock(request))
+    title = _COMMAND.sub("", _command_text(request), count=1)
     try:
         now = _moscow(now)
         # Дробная запись количества может выглядеть как день и месяц.
@@ -537,7 +551,7 @@ def parse_deadline(
             if day or offset or event:
                 return invalid
             if isinstance(day_context, str):
-                dates = list(_DATE.finditer(day_context))
+                dates = list(_DATE.finditer(_normalize_clock(day_context)))
                 day_context = (
                     _calendar_day(dates[0], now.date())
                     if len(dates) == 1 and not _OFFSET.search(day_context)
@@ -632,6 +646,8 @@ def complete_deadline(pending: str, message: str, now: datetime) -> str | None:
     if re.search(r"\b(?:не|нет|отмен\w*|если|стоп|передумал[аи]?)\b", fragment, re.I):
         return None
     if original.reason == "time":
+        fragment = _normalize_clock(fragment)
+        fragment = re.sub(r"^(\d{1,2})\s+(\d{2})$", r"\1:\2", fragment)
         if not _TIME.fullmatch(fragment):
             return None
         pending = _ASK_TIME.sub("", pending)
