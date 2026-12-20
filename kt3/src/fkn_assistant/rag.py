@@ -19,6 +19,7 @@ from fkn_assistant.providers.gigachat import MODEL
 from fkn_assistant.rag_answer import RagAnswer
 from fkn_assistant.responses import result
 from fkn_assistant.retrieval.search import COURSE, period_for
+from fkn_assistant.retrieval.improvement import evidence_threshold
 
 FINAL_PROMPT = (RESOURCES / "grounded_prompt.txt").read_text()
 PROMPT = (RESOURCES / "rag_prompt.txt").read_text()
@@ -250,9 +251,15 @@ class Rag:
                 for h in hits
             ]
             choice = None
+            threshold = self.threshold
             generation_options = {}
             if self.final:
                 hits, choice = select_evidence(query, period, linked, hits, en)
+                if detailed_sources and not choice and not button:
+                    confidence, threshold = evidence_threshold(
+                        query, hits, self.threshold, linked
+                    )
+                    trace["admission"] = {"confidence": confidence, "threshold": threshold}
                 if detailed_sources and not choice:
                     from fkn_assistant.retrieval.course_search import CourseSearch
                     from fkn_assistant.retrieval.detailed_sources import (
@@ -270,7 +277,7 @@ class Rag:
                         and len(search_hint) <= 500
                         and not linked
                         and hits
-                        and confidence >= self.threshold
+                        and confidence >= threshold
                         and all(h["doc_kind"] == "regulation" for h in hits)
                     ):
                         related = self.search.related_regulations(
@@ -292,13 +299,13 @@ class Rag:
                     if en
                     else "Уточни фактический период изучения дисциплины (например, 2025/2026) или пришли ссылку на ПУД.",
                 )
-            elif not hits or confidence < self.threshold:
+            elif not hits or confidence < threshold:
                 decisions.note(
                     "search",
                     "no_hits" if not hits else "low_confidence",
                     hits=len(hits),
                     confidence=round(confidence, 4),
-                    threshold=self.threshold,
+                    threshold=threshold,
                 )
                 response = result(
                     "refuse",
