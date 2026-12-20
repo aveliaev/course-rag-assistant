@@ -99,6 +99,51 @@ class DeadlineParsingTests(unittest.TestCase):
                 self.assertEqual(parsed.title, title)
                 self.assertEqual(parsed.due, datetime.fromisoformat(iso + ":00+03:00"))
 
+    def test_clock_with_spaces(self):
+        """Отличает часы и минуты от года и чисел в названии при диктовке."""
+        for text, title, iso in (
+            (
+                "Добавь дедлайн на 31 декабря 23 59 Новый год",
+                "Новый год",
+                "2026-12-31T23:59",
+            ),
+            (
+                "Напомни сдать работу 31 декабря 2026 18 35",
+                "Сдать работу",
+                "2026-12-31T18:35",
+            ),
+            ("На 4 января 9 05, напомни позвонить", "Позвонить", "2027-01-04T09:05"),
+            ("Добавь дедлайн завтра в 17 09 проект", "Проект", "2026-12-20T17:09"),
+            ("Напомни 04.01.27 15 10 встреча", "Встреча", "2027-01-04T15:10"),
+            (
+                "Добавь дедлайн решить задачи 12 13 завтра",
+                "Решить задачи 12 13",
+                "2026-12-20T23:59",
+            ),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_deadline_write(text))
+                spec = parse_deadline(text, NOW)
+                self.assertEqual(spec.title, title)
+                self.assertEqual(spec.due, datetime.fromisoformat(iso + ":00+03:00"))
+        for clock in ("24 00", "23 60", "12 30 или 14 00"):
+            with self.subTest(clock=clock):
+                self.assertIsNone(
+                    parse_deadline(f"Напомни завтра {clock} встреча", NOW).due
+                )
+
+    def test_clock_clarification_with_spaces(self):
+        """Дополняет запрошенную дату или время, не меняя задачу."""
+        for pending, fragment in (
+            ("Напомни забрать ключи", "31 декабря 18 35"),
+            ("Напомни забрать ключи 31 декабря, спроси время", "18 35"),
+        ):
+            combined = complete_deadline(pending, fragment, NOW)
+            self.assertIsNotNone(combined)
+            spec = parse_deadline(combined, NOW)
+            self.assertEqual(spec.title, "Забрать ключи")
+            self.assertEqual(spec.due, NOW.replace(day=31, hour=18, minute=35))
+
     def test_colloquial_word_order(self):
         """Срок и вежливое обращение не попадают в название, независимо от порядка."""
         for text, title, iso in (

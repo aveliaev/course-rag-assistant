@@ -39,6 +39,82 @@ class MobileAgentTests(MobileGatewayCase):
 
         self.client.choose_tool.side_effect = choose
 
+    def test_deadline_fields_from_model(self):
+        """Проверяет разбор даты, запись в общую вкладку и повтор без дубликата."""
+        for clock in ("23 59", "23:59"):
+            self.script(
+                call(
+                    "create_deadline",
+                    query="d1",
+                    title="Новый год",
+                    date_text="31 декабря",
+                    time_text=clock,
+                )
+            )
+            result = self.ask(f"Добавь дедлайн на 31 декабря {clock} Новый год")
+            self.assertEqual(result["tools"], ["create_deadline"])
+            (task,) = self.student()["deadlines"]
+            self.assertEqual(result["deadlines"], [task])
+            self.assertEqual(task["title"], "Новый год")
+            self.assertEqual(task["due"][:16], "2026-12-31T23:59")
+
+    def test_model_locates_a_clock_after_the_title(self):
+        """Модель выделяет время даже без предлога и без соседней даты."""
+        self.script(
+            call(
+                "create_deadline",
+                query="d1",
+                title="отправить проект",
+                date_text="завтра",
+                time_text="09:05",
+            )
+        )
+        result = self.ask("Напомни завтра отправить проект 9 05")
+        functions = self.client.choose_tool.call_args_list[0].args[1]
+        schema = next(
+            f["parameters"] for f in functions if f["name"] == "create_deadline"
+        )
+        self.assertCountEqual(
+            schema["required"], ["query", "title", "date_text", "time_text"]
+        )
+        (task,) = result["deadlines"]
+        self.assertEqual(task["title"], "Отправить проект")
+        self.assertEqual(task["due"][:16], "2026-12-15T09:05")
+
+    def test_reject_invented_deadline_fields(self):
+        """Не позволяет дописать время, подменить задачу или отбросить год."""
+        for request, name, day, clock in (
+            ("Напомни сдать отчёт завтра", "сдать отчёт", "завтра", "18:00"),
+            ("Напомни сдать отчёт завтра", "сдать эссе", "завтра", ""),
+            ("Напомни сдать отчёт завтра", "сдать отчёт", "послезавтра", ""),
+            (
+                "Напомни сдать отчёт 31 декабря 2025",
+                "сдать отчёт 2025",
+                "31 декабря",
+                "",
+            ),
+            ("Напомни сдать отчёт завтра в 19 35", "сдать отчёт", "завтра", "19:00"),
+            (
+                "Не добавляй дедлайн завтра в 16 15 встреча",
+                "встреча",
+                "завтра",
+                "16:15",
+            ),
+        ):
+            with self.subTest(request=request):
+                self.script(
+                    call(
+                        "create_deadline",
+                        query="d1",
+                        title=name,
+                        date_text=day,
+                        time_text=clock,
+                    )
+                )
+                result = self.ask(request)
+                self.assertNotIn("create_deadline", result["tools"])
+                self.assertFalse(self.student()["deadlines"])
+
     def test_same_message_in_different_orders(self):
         """Порядок берётся из вызовов модели даже при неизменной фразе без ключевых слов."""
         day = call("get_schedule", query="сегодня")
